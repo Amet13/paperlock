@@ -56,4 +56,7 @@ cargo test --workspace
   force-push shared history) and claim an issue by commenting before you start it.
 - Keep workflow actions pinned to full commit SHAs, `permissions: contents: read` by default,
   and `persist-credentials: false` on every checkout.
-- Releases are automatic once a release workflow exists; never tag by hand.
+- Releases are automatic and need no approval ([RELEASING.md](RELEASING.md)); never tag by hand.
+  When the entry checklist is a GO and `main` is green, release; fix failed release jobs yourself.
+- Shared repository rules (settings, rulesets, labels, CI conventions) are in
+  [docs/repo-standards.md](docs/repo-standards.md); keep this repository inside them.
