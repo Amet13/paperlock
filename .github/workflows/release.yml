@@ -108,6 +108,13 @@ jobs:
               echo "build=false" >> "$GITHUB_OUTPUT"
             fi
             echo "Dry run" > target/release-notes.md
+          elif ! grep -qE "^## $v( |$)" CHANGELOG.md; then
+            # Not prepared for release: the changelog has no dated section for this version.
+            # Release proposals prepare one through a release pull request, so this is not an
+            # error (the first push to a new repository lands here).
+            echo "v$v has no changelog section yet; nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
           else
             bash .github/scripts/release.sh check "$v"
             bash .github/scripts/release.sh notes "$v"
