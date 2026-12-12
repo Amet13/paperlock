@@ -1,0 +1,5 @@
+# LF everywhere, also on Windows checkouts: tests hash site/pipeline.shared.css byte for byte.
+* text=auto eol=lf
+*.png binary
+*.woff2 binary
+*.pdf binary
