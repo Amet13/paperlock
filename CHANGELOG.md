@@ -5,6 +5,7 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 ## Unreleased
 
 ### Added
+- Site: one design system for all four tool sites (`site/pipeline.shared.css`, shared byte for byte): the same pipeline bar on top, header, sections, terminal, table and pipeline cards, one accent colour per tool, one shared theme choice across the four sites. Changing it needs all four repositories updated together; a check records its hash.
 
 - First working slice: `paperlock check`, `paperlock fix` and `paperlock sty`. Bind numbers in the
   paper with `\pl{key}{value}`, point each key at a JSON or CSV result in `paperlock.toml`, and

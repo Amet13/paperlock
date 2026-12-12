@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-tool="paperlock">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="color-scheme" content="light dark">
 <title>Not found</title>
@@ -16,21 +16,26 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt">
 <link rel="stylesheet" href="/paperlock/tokens.shared.css">
+<link rel="stylesheet" href="/paperlock/pipeline.shared.css">
 <link rel="stylesheet" href="/paperlock/styles.css">
+<script src="/paperlock/theme.js"></script>
+<meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17160f" media="(prefers-color-scheme: dark)">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><a class="brand" href="./">paperlock</a><nav aria-label="Primary"><a href="#how">How it works</a><a href="#rules">Rules</a><a href="#install">Install</a><a href="https://github.com/Amet13/paperlock">GitHub</a></nav></header>
-<main id="main">
-<section class="hero"><p class="kicker">Part of the paper pipeline</p><h1>Page not found</h1><p class="lead">You rerun an experiment, the accuracy moves from 91.2 to 91.6, and the abstract still says 91.2. paperlock finds every number in your <code>.tex</code> that no longer matches your results files, with the file and line, and can fix them for you. No model decides anything; when it cannot read a result it says so and why.</p></section>
-<section id="how"><h2><span>1</span> How it works</h2><p>Wrap each number that comes from an experiment as <code>\pl{acc}{91.2}</code>, point each key at a JSON or CSV result in <code>paperlock.toml</code>, then run <code>paperlock check</code> and <code>paperlock fix</code>.</p><pre class="term"><code>$ paperlock check main.tex
+<div class="pl-bar"><nav aria-label="The paper pipeline"><span>The paper pipeline</span><ol><li><a data-t="paperlock" href="https://amet13.github.io/paperlock/" aria-current="page">paperlock</a></li><li><a data-t="overfull" href="https://amet13.github.io/overfull/">overfull</a></li><li><a data-t="proofback" href="https://amet13.github.io/proofback/">proofback</a></li><li><a data-t="shipout" href="https://amet13.github.io/shipout/">shipout</a></li></ol></nav></div>
+<header class="pl-head"><a class="pl-brand" href="./">paperlock</a><nav aria-label="Primary"><a href="#how">How it works</a><a href="#rules">Rules</a><a href="#install">Install</a><a href="https://github.com/Amet13/paperlock">GitHub</a><button class="pl-theme" type="button" aria-label="Dark theme" aria-pressed="false" title="Toggle dark theme"></button></nav></header>
+<main id="main" class="pl-main">
+<section class="pl-hero"><p class="pl-kicker">Part of the paper pipeline</p><h1>Page not found</h1><p class="pl-lead">You rerun an experiment, the accuracy moves from 91.2 to 91.6, and the abstract still says 91.2. paperlock finds every number in your <code>.tex</code> that no longer matches your results files, with the file and line, and can fix them for you. No model decides anything; when it cannot read a result it says so and why.</p></section>
+<section class="pl-section" id="how"><h2><span>1</span> How it works</h2><p>Wrap each number that comes from an experiment as <code>\pl{acc}{91.2}</code>, point each key at a JSON or CSV result in <code>paperlock.toml</code>, then run <code>paperlock check</code> and <code>paperlock fix</code>.</p><pre class="pl-term"><code>$ paperlock check main.tex
 sections/more.tex:1  stale-number  \pl{acc} says 90.5 but the results say 91.2. Run `paperlock fix`.
 $ paperlock fix main.tex
 Updated 1 number(s).</code></pre></section>
-<section id="rules"><h2><span>2</span> Rules</h2><table><thead><tr><th>Rule</th><th>Meaning</th></tr></thead><tbody><tr><td><code>stale-number</code></td><td>The number in the paper differs from the result.</td></tr><tr><td><code>unknown-key</code></td><td><code>\pl{key}</code> has no <code>[[bind]]</code> in <code>paperlock.toml</code>.</td></tr><tr><td><code>unverifiable</code></td><td>The result could not be read (missing file, missing path, not a number).</td></tr></tbody></table><p class="note">Exit codes: 0 nothing to report, 1 findings, 2 paperlock could not run. Add <code>--json</code> for machine-readable findings. No network, no telemetry.</p></section>
-<section id="install"><h2><span>3</span> Install</h2><pre class="term"><code>curl -fsSL https://github.com/Amet13/paperlock/releases/latest/download/install.sh | sh</code></pre><p>On Windows: <code>irm https://github.com/Amet13/paperlock/releases/latest/download/install.ps1 | iex</code>. Every release has SHA-256 checksums and signed build provenance. Or build from source: <code>cargo install --git https://github.com/Amet13/paperlock</code>.</p></section>
-<section id="pipeline"><h2><span>4</span> The paper pipeline</h2><p>Four tools cover a paper from experiment to camera-ready. Each does one job with fixed rules and prints findings in the same format.</p><nav class="pipe" aria-label="The paper pipeline"><a href="https://amet13.github.io/paperlock/" aria-current="page"><b>paperlock</b><span>experiment results</span></a><a href="https://amet13.github.io/overfull/"><b>overfull</b><span>layout and checks</span></a><a href="https://amet13.github.io/proofback/"><b>proofback</b><span>reviewer comments</span></a><a href="https://amet13.github.io/shipout/"><b>shipout</b><span>camera-ready</span></a></nav></section>
+<section class="pl-section" id="rules"><h2><span>2</span> Rules</h2><table class="pl-table"><thead><tr><th>Rule</th><th>Meaning</th></tr></thead><tbody><tr><td><code>stale-number</code></td><td>The number in the paper differs from the result.</td></tr><tr><td><code>unknown-key</code></td><td><code>\pl{key}</code> has no <code>[[bind]]</code> in <code>paperlock.toml</code>.</td></tr><tr><td><code>unverifiable</code></td><td>The result could not be read (missing file, missing path, not a number).</td></tr></tbody></table><p class="pl-note">Exit codes: 0 nothing to report, 1 findings, 2 paperlock could not run. Add <code>--json</code> for machine-readable findings. No network, no telemetry.</p></section>
+<section class="pl-section" id="install"><h2><span>3</span> Install</h2><pre class="pl-term"><code>curl -fsSL https://github.com/Amet13/paperlock/releases/latest/download/install.sh | sh</code></pre><p>On Windows: <code>irm https://github.com/Amet13/paperlock/releases/latest/download/install.ps1 | iex</code>. Every release has SHA-256 checksums and signed build provenance. Or build from source: <code>cargo install --git https://github.com/Amet13/paperlock</code>.</p></section>
+<section class="pl-section" id="pipeline"><h2><span>4</span> The paper pipeline</h2><p>Four tools cover a paper from experiment to camera-ready. Each does one job with fixed rules and prints findings in the same format.</p><nav class="pl-cards" aria-label="The paper pipeline"><a class="pl-card" data-t="paperlock" href="https://amet13.github.io/paperlock/" aria-current="page"><b>paperlock</b><span>experiment results</span></a><a class="pl-card" data-t="overfull" href="https://amet13.github.io/overfull/"><b>overfull</b><span>layout and checks</span></a><a class="pl-card" data-t="proofback" href="https://amet13.github.io/proofback/"><b>proofback</b><span>reviewer comments</span></a><a class="pl-card" data-t="shipout" href="https://amet13.github.io/shipout/"><b>shipout</b><span>camera-ready</span></a></nav></section>
 </main>
-<footer><p>paperlock is MIT licensed. <a href="https://github.com/Amet13/paperlock/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/Amet13/paperlock/blob/main/CHANGELOG.md">Changelog</a> · No cookies, no analytics, no third-party requests.</p></footer>
+<footer class="pl-foot"><p>paperlock is MIT licensed. <a href="https://github.com/Amet13/paperlock/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/Amet13/paperlock/blob/main/CHANGELOG.md">Changelog</a> · No cookies, no analytics, no third-party requests.</p></footer>
 </body>
 </html>

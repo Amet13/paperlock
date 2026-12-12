@@ -1,29 +1,18 @@
-/* paperlock site. Same family as overfull and proofback: Libertinus Serif for text, Commit Mono for
-   code, tokens from tokens.shared.css (keep it byte-identical to the other repositories).
+/* paperlock site. Same design system as overfull, proofback and the other tools: layout, accent
+   per tool and components come from pipeline.shared.css; tokens from tokens.shared.css (keep both
+   byte-identical to the other repositories). Libertinus Serif for text, Commit Mono for code.
    Fonts are self-hosted (SIL OFL 1.1, licences in fonts/). */
 @font-face { font-family: "Commit Mono"; src: url("fonts/commit-mono-latin-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Libertinus Serif"; src: url("fonts/libertinus-serif-regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Libertinus Serif"; src: url("fonts/libertinus-serif-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: "Libertinus Serif"; src: url("fonts/libertinus-serif-bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
-:root { --bg:#fbfaf6; --ink:#1a1813; --muted:#5a5546; --line:#d8d2bf; --paper:#fffdf6; --accent:#1d4ed8; --term:#0f1114; --term-ink:#e8e6df; color-scheme: light dark; }
-@media (prefers-color-scheme: dark) { :root { --bg:#17160f; --ink:#ebe8dd; --muted:#aca695; --line:#3b372c; --paper:#1f1d15; --accent:#8cb4ff; } }
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--ink); font:18px/1.55 var(--tex); }
-a { color:var(--accent); } a:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
-.skip { position:absolute; left:-999px; } .skip:focus { left:8px; top:8px; background:var(--paper); padding:6px 10px; }
-.top { display:flex; gap:24px; align-items:baseline; justify-content:space-between; flex-wrap:wrap; max-width:880px; margin:0 auto; padding:18px 20px; border-bottom:1px solid var(--line); }
-.brand { font:700 22px var(--tex); color:var(--ink); text-decoration:none; } .brand::after { content:" ▮"; color:var(--accent); }
-.top nav { display:flex; gap:18px; font-size:15px; flex-wrap:wrap; }
-main, footer { max-width:880px; margin:0 auto; padding:0 20px; }
-.hero { padding:56px 0 24px; } .kicker { font:13px var(--mono); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 12px; }
-h1 { font:700 clamp(34px,5vw,54px)/1.1 var(--tex); margin:0 0 20px; } .lead { font-size:20px; color:var(--muted); max-width:42em; }
-section { padding:28px 0; border-top:1px solid var(--line); } .hero { border:0; }
-h2 { font:700 26px var(--tex); margin:0 0 12px; } h2 span { font:14px var(--mono); color:var(--accent); margin-right:10px; }
-code { font:14px var(--mono); } .term { background:var(--term); color:var(--term-ink); padding:16px; overflow:auto; border-radius:2px; margin:16px 0; } .term code { font-size:13px; }
-table { width:100%; border-collapse:collapse; font-size:16px; } th, td { text-align:left; padding:8px 10px; border-top:1px solid var(--line); vertical-align:top; } th { border-top:2px solid var(--ink); border-bottom:1px solid var(--ink); font-size:14px; }
-p code, td code { overflow-wrap:anywhere; }
-.note, footer { color:var(--muted); font-size:15px; }
-.pipe { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-top:16px; }
-.pipe a { display:block; border:1px solid var(--line); background:var(--paper); padding:12px 14px; text-decoration:none; color:var(--ink); } .pipe a b { display:block; font-family:var(--mono); font-size:15px; } .pipe a span { color:var(--muted); font-size:14px; }
-.pipe a[aria-current="page"] { border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); }
-footer { padding-top:24px; padding-bottom:48px; border-top:1px solid var(--line); }
+body { margin: 0; background: var(--pl-bg); color: var(--pl-ink); font: 18px/1.55 var(--tex); }
+a { color: var(--pl-accent-text); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 8px; top: 8px; background: var(--pl-paper); padding: 6px 10px; z-index: 10; }
+code { font: 14px var(--mono); }
