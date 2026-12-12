@@ -1,0 +1,18 @@
+# Where each number in main.tex comes from.
+[[bind]]
+key = "acc"
+source = "results/metrics.json"
+path = "test.accuracy"
+format = "percent:1"
+
+[[bind]]
+key = "f1"
+source = "results/metrics.json"
+path = "test.f1"
+format = "fixed:3"
+
+[[bind]]
+key = "baseline"
+source = "results/baselines.csv"
+path = "1.acc"
+format = "percent:1"

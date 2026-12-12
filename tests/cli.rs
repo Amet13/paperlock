@@ -1,0 +1,138 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn paperlock(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_paperlock"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn project(tex: &str, toml: &str, json: &str) -> tempdir::Dir {
+    let d = tempdir::Dir::new();
+    fs::write(d.path().join("main.tex"), tex).unwrap();
+    fs::write(d.path().join("paperlock.toml"), toml).unwrap();
+    fs::write(d.path().join("r.json"), json).unwrap();
+    d
+}
+
+const TOML: &str = "[[bind]]\nkey='acc'\nsource='r.json'\npath='acc'\nformat='percent:1'\n";
+
+/// A tiny temp folder (no extra dependency).
+mod tempdir {
+    use std::path::{Path, PathBuf};
+    pub struct Dir(PathBuf);
+    impl Dir {
+        pub fn new() -> Self {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static N: AtomicUsize = AtomicUsize::new(0);
+            let p = std::env::temp_dir().join(format!(
+                "paperlock-test-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::SeqCst)
+            ));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+        pub fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+#[test]
+fn matching_number_passes() {
+    let d = project("We get \\pl{acc}{91.2}\\%.\n", TOML, r#"{"acc": 0.9123}"#);
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
+fn stale_number_is_reported_with_file_and_line() {
+    let d = project(
+        "line one\nWe get \\pl{acc}{90.0}\\%.\n",
+        TOML,
+        r#"{"acc": 0.9123}"#,
+    );
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("main.tex:2  stale-number"), "{text}");
+    assert!(text.contains("91.2"), "{text}");
+}
+
+#[test]
+fn fix_rewrites_and_keeps_the_percent_sign() {
+    let d = project(
+        "We get \\pl{acc}{90.0}\\% and \\pl{acc}{91.2}\\%.\n",
+        TOML,
+        r#"{"acc": 0.9123}"#,
+    );
+    let out = paperlock(d.path(), &["fix", "main.tex"]);
+    assert_eq!(out.status.code(), Some(0));
+    let tex = fs::read_to_string(d.path().join("main.tex")).unwrap();
+    assert_eq!(tex, "We get \\pl{acc}{91.2}\\% and \\pl{acc}{91.2}\\%.\n");
+}
+
+#[test]
+fn missing_source_is_unknown_never_ok() {
+    let d = project("\\pl{acc}{91.2}\n", TOML, r#"{"other": 1}"#);
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("unverifiable"));
+}
+
+#[test]
+fn unknown_key_is_reported() {
+    let d = project("\\pl{nope}{1}\n", TOML, r#"{"acc": 1}"#);
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("unknown-key"));
+}
+
+#[test]
+fn json_output_and_no_config_is_exit_two() {
+    let d = project("\\pl{acc}{1}\n", TOML, r#"{"acc": 0.5}"#);
+    let out = paperlock(d.path(), &["check", "--json", "main.tex"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v[0]["rule"], "stale-number");
+    assert_eq!(v[0]["expected"], "50.0");
+    fs::remove_file(d.path().join("paperlock.toml")).unwrap();
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn source_cannot_leave_the_project() {
+    let d = project(
+        "\\pl{acc}{1}\n",
+        "[[bind]]\nkey='acc'\nsource='../x.json'\npath='a'\n",
+        "{}",
+    );
+    assert_eq!(
+        paperlock(d.path(), &["check", "main.tex"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn example_project_finds_the_stale_run() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/paper");
+    let out = paperlock(&root, &["check", "main.tex"]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("sections/more.tex:1  stale-number"), "{text}");
+    assert_eq!(text.lines().count(), 1, "{text}");
+}
