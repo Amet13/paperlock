@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn longer_command_names_are_not_marks() {
-        assert!(marks("\\place{a}{1} \\plot{a}{1}").is_empty());
+        assert_eq!(marks("\\place{a}{1} \\plot{a}{1}").len(), 0);
     }
 
     #[test]
