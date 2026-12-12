@@ -47,3 +47,5 @@ shipout pack paper/main.tex -o out/   # flat, clean bundle for the venue and arX
 overfull and proofback are released. paperlock and shipout are new: each has a first
 working slice (see its README for what exists today). Shared pieces such as a common
 finding format are agreed here first and then added to each tool; none is built yet.
+
+Product strategy, roadmap and success metrics: [strategy.md](strategy.md).
