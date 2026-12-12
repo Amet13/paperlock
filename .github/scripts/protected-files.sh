@@ -5,7 +5,7 @@
 #
 # PROTECTED_ALL: nobody but Dependabot may change these without a person merging.
 # PROTECTED_AGENT: also protected for the owner's own (agent) pull requests.
-PROTECTED_ALL='^(\.github/|deny\.toml$|action\.yml$|install\.(sh|ps1)$|\.husky/)|(^|/)\.cargo/config(\.toml)?$|(^|/)rust-toolchain(\.toml)?$'
+PROTECTED_ALL='^(\.github/|deny\.toml$|action\.yml$|(packaging/)?install\.(sh|ps1)$|\.husky/)|(^|/)\.cargo/config(\.toml)?$|(^|/)rust-toolchain(\.toml)?$'
 PROTECTED_AGENT='^(SECURITY\.md$|Dockerfile$)'
 
 # No package manager workspace file here, so nothing to compare (kept so the callers match
