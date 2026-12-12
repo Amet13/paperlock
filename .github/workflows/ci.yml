@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  # Agent and Dependabot branches are pushed, not pull_request runs: GitHub holds the
+  # pull_request runs of a PR that github-actions[bot] opened or updated behind a manual
+  # approval click. A push run needs none.
+  push:
+    branches: [main, 'claude/**', 'dependabot/**']
+  # Weekly full run on all three systems.
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Billed minutes: macOS counts 10x and Windows 2x on the free plan. Branches test on
+        # Linux only; Windows runs on pushes to main and weekly, macOS weekly only.
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || github.ref_name == 'main' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --workspace --locked
+
+  # The one required check: its name never changes, whatever the matrix runs.
+  ci-passed:
+    name: CI passed
+    needs: [lint, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          case " $RESULTS " in *failure*|*cancelled*) echo "A job failed: $RESULTS"; exit 1 ;; esac
+          echo "All jobs passed: $RESULTS"
