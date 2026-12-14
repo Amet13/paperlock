@@ -5,9 +5,9 @@ name: Release
 # - Push to the default branch: if the version in Cargo.toml has no release yet, build and
 #   publish it (a merged version bump releases itself). Otherwise nothing runs.
 # - Run workflow with "bump" set to patch, minor, major or an exact version: the workflow
-#   sets the version, dates the changelog and opens a `claude/release-vX.Y.Z` pull request
-#   that automerge.sh merges once CI passes; that script then starts this workflow again on
-#   the default branch, which releases the merged version. With "bump" empty it releases
+#   is refused: release-pr.sh (run by an agent or a person with a real token) opens the
+#   `claude/release-vX.Y.Z` pull request, automerge.sh merges it once CI passes and then
+#   starts this workflow on the default branch, which releases the merged version. With "bump" empty it releases
 #   the current version if it is not released yet, otherwise it builds everything as a dry run.
 #
 # Jobs: prepare (version, checks, optional bump pull request), build (archives, checksums,
@@ -49,37 +49,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-      - name: Bump the version and open the release pull request
+      - name: Refuse a bump started here
         id: bump
         if: github.event_name == 'workflow_dispatch' && inputs.bump != ''
-        env:
-          BUMP: ${{ inputs.bump }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
-            echo "::error::Releases are made from $DEFAULT_BRANCH; run the workflow on $DEFAULT_BRANCH."
-            exit 1
-          fi
-          v="$(bash .github/scripts/release.sh bump "$BUMP")"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # The default branch's ruleset requires the checks before a commit lands, so the bump
-          # goes in through a pull request that CI (started by a dispatch, since a push made
-          # with the built-in token starts none) gates and automerge.sh merges; that script
-          # then starts this workflow again, which releases the merged version.
-          branch="claude/release-v$v"
-          git checkout -q -b "$branch"
-          git commit -qam "Release $v"
-          git push -q origin "HEAD:refs/heads/$branch"
-          gh label create automerge --repo "$GITHUB_REPOSITORY" --color 0e8a16 \
-            --description "Merged automatically when CI passes" 2>/dev/null || true
-          gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$branch" \
-            --title "Release $v" --label automerge \
-            --body "Version bump for v$v, made by the Release workflow. It merges when the checks pass, and the merge starts the release."
-          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
-          echo "::notice::Opened the Release $v pull request; merging it starts the release run."
-          echo "dispatched=true" >> "$GITHUB_OUTPUT"
+          # A pull request opened with the built-in token starts no pull_request run, and a
+          # run started by a dispatch does not satisfy the ruleset's required check, so such a
+          # release pull request can never merge. The pull request is opened with a real
+          # token instead: bash .github/scripts/release-pr.sh <bump> (RELEASING.md).
+          echo "::error::Open the release pull request with .github/scripts/release-pr.sh; this workflow only releases a merged version."
+          exit 1
       - name: Decide what to do
         id: decide
         if: steps.bump.outputs.dispatched != 'true'
