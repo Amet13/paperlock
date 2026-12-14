@@ -183,3 +183,13 @@ fn json_findings_follow_finding_schema_v1() {
     assert_eq!(list[0]["severity"], "error");
     assert_eq!(list[2]["severity"], "warning");
 }
+
+#[test]
+fn action_declares_the_shared_inputs() {
+    let text =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("action.yml")).unwrap();
+    for input in ["  path:", "  main:", "  json:"] {
+        assert!(text.contains(input), "action.yml misses input {input}");
+    }
+    assert!(text.contains("using: composite"));
+}
