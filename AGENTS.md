@@ -60,3 +60,14 @@ cargo test --workspace
   When the entry checklist is a GO and `main` is green, release; fix failed release jobs yourself.
 - Shared repository rules (settings, rulesets, labels, CI conventions) are in
   [docs/repo-standards.md](docs/repo-standards.md); keep this repository inside them.
+
+## Before every push
+
+Run the same lint, format and type checks CI runs, locally, and push only when they all pass. A push that goes red costs free CI minutes and holds up the merge queue. Never push a fix you did not run.
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+CI uses the newest stable clippy, which can be newer than yours (`rustup update stable`). Prefer `assert_eq!(x.len(), 0)` over `assert!(x.is_empty())`. After merging main into a branch, run the checks again before pushing the merge.
