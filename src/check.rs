@@ -24,7 +24,36 @@ pub enum Rule {
     Unverifiable,
 }
 
+/// Severity in the shared finding format (`paper-pipeline/finding/v1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    /// The paper is wrong or the check is broken.
+    Error,
+    /// The tool could not tell; look at it.
+    Warning,
+}
+
 impl Rule {
+    pub fn severity(self) -> Severity {
+        match self {
+            Self::StaleNumber | Self::UnknownKey => Severity::Error,
+            Self::Unverifiable => Severity::Warning,
+        }
+    }
+
+    pub fn fix_hint(self) -> &'static str {
+        match self {
+            Self::StaleNumber => "Run `paperlock fix` to rewrite the number.",
+            Self::UnknownKey => "Add a [[bind]] for the key in paperlock.toml or remove the mark.",
+            Self::Unverifiable => "Check the source file and path in paperlock.toml.",
+        }
+    }
+
+    pub fn docs_url(self) -> String {
+        "https://github.com/Amet13/paperlock#reference".to_string()
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Self::StaleNumber => "stale-number",
@@ -36,9 +65,14 @@ impl Rule {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Finding {
+    /// Always `paperlock` (the shared finding format names the tool).
+    pub tool: &'static str,
     pub file: PathBuf,
     pub line: usize,
     pub rule: Rule,
+    pub severity: Severity,
+    pub fix_hint: &'static str,
+    pub docs_url: String,
     pub key: String,
     /// What the paper has.
     pub found: String,
@@ -218,8 +252,12 @@ pub fn check_files(config: &Config, files: &[PathBuf]) -> Result<Vec<Finding>, S
                 ),
             };
             out.push(Finding {
+                tool: "paperlock",
                 file: file.clone(),
                 line: mark.line,
+                severity: rule.severity(),
+                fix_hint: rule.fix_hint(),
+                docs_url: rule.docs_url(),
                 rule,
                 key: mark.key,
                 found: mark.value,

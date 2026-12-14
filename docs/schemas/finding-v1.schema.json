@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Amet13/paperlock/blob/main/docs/schemas/finding-v1.schema.json",
+  "title": "paper-pipeline/finding/v1",
+  "description": "One finding from a paper pipeline tool (paperlock, overfull, proofback, shipout). A tool prints a JSON array of these with --json. Tools may add their own fields.",
+  "type": "object",
+  "required": ["tool", "rule", "severity", "file", "line", "message"],
+  "properties": {
+    "tool": { "type": "string", "minLength": 1, "description": "The tool that found it, such as paperlock." },
+    "rule": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Stable rule id in kebab-case." },
+    "severity": { "enum": ["error", "warning", "info"] },
+    "file": { "type": "string", "description": "Path relative to where the tool ran." },
+    "line": { "type": "integer", "minimum": 1, "description": "1-based line number." },
+    "message": { "type": "string", "minLength": 1 },
+    "fix_hint": { "type": "string", "description": "What to do next." },
+    "docs_url": { "type": "string", "format": "uri", "description": "Where the rule is documented." }
+  },
+  "additionalProperties": true
+}

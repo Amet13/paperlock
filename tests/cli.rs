@@ -136,3 +136,50 @@ fn example_project_finds_the_stale_run() {
     assert!(text.contains("sections/more.tex:1  stale-number"), "{text}");
     assert_eq!(text.lines().count(), 1, "{text}");
 }
+
+/// Checks one finding against `docs/schemas/finding-v1.schema.json`
+/// (required fields, types, enum and rule-id pattern; no schema crate needed).
+fn assert_finding_v1(f: &serde_json::Value) {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../docs/schemas/finding-v1.schema.json")).unwrap();
+    for key in schema["required"].as_array().unwrap() {
+        assert!(f.get(key.as_str().unwrap()).is_some(), "missing {key}");
+    }
+    let sev = f["severity"].as_str().unwrap();
+    assert!(
+        schema["properties"]["severity"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == sev)
+    );
+    assert_eq!(f["tool"], "paperlock");
+    assert!(f["line"].as_u64().unwrap() >= 1);
+    assert!(f["file"].is_string() && f["message"].is_string());
+    let rule = f["rule"].as_str().unwrap();
+    assert!(!rule.starts_with('-') && !rule.ends_with('-'));
+    assert!(
+        rule.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    );
+    assert!(f["fix_hint"].is_string());
+    assert!(f["docs_url"].as_str().unwrap().starts_with("https://"));
+}
+
+#[test]
+fn json_findings_follow_finding_schema_v1() {
+    let d = project(
+        "\\pl{acc}{1}\n\\pl{nope}{2}\n\\pl{gone}{3}\n",
+        &format!("{TOML}[[bind]]\nkey='gone'\nsource='missing.json'\npath='a'\n"),
+        r#"{"acc": 0.5}"#,
+    );
+    let out = paperlock(d.path(), &["check", "--json", "main.tex"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let list = v.as_array().unwrap();
+    assert_eq!(list.len(), 3);
+    for f in list {
+        assert_finding_v1(f);
+    }
+    assert_eq!(list[0]["severity"], "error");
+    assert_eq!(list[2]["severity"], "warning");
+}

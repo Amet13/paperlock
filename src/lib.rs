@@ -11,5 +11,5 @@ pub mod format;
 pub mod scan;
 pub mod source;
 
-pub use check::{Finding, Rule, check_files, fix_files};
+pub use check::{Finding, Rule, Severity, check_files, fix_files};
 pub use config::Config;

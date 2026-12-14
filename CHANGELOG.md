@@ -5,6 +5,7 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 ## Unreleased
 
 ### Added
+- `check --json` follows the shared finding format `paper-pipeline/finding/v1`: every finding now has `tool`, `severity`, `fix_hint` and `docs_url` next to `rule`, `file`, `line` and `message`. The schema is in `docs/schemas/finding-v1.schema.json`.
 - Repository: `.gitattributes` pins LF line endings so Windows checkouts hash the shared site CSS the same.
 - Site: one design system for all four tool sites (`site/pipeline.shared.css`, shared byte for byte): the same pipeline bar on top, header, sections, terminal, table and pipeline cards, one accent colour per tool, one shared theme choice across the four sites. Changing it needs all four repositories updated together; a check records its hash.
 
