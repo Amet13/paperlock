@@ -1,0 +1,62 @@
+name: paperlock
+description: Check that the numbers in a LaTeX paper match the latest experiment results.
+author: Amet13
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  path:
+    description: Project folder that holds paperlock.toml (and the .tex files when main is empty).
+    required: false
+    default: .
+  main:
+    description: Main .tex file, relative to path. Its \input files are followed. Empty means every .tex file in path.
+    required: false
+    default: ''
+  json:
+    description: File to write the findings to as JSON (shared finding format v1), relative to the workspace. Empty means no file.
+    required: false
+    default: ''
+outputs:
+  status:
+    description: "pass when every number matches, fail when there are findings."
+    value: ${{ steps.run.outputs.status }}
+  json:
+    description: Path to the JSON file, when the json input is set.
+    value: ${{ steps.run.outputs.json }}
+runs:
+  using: composite
+  steps:
+    - name: Build paperlock from this action's source
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: cargo build --release --locked --manifest-path "$ACTION_PATH/Cargo.toml"
+    - name: Check the paper
+      id: run
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        IN_PATH: ${{ inputs.path }}
+        IN_MAIN: ${{ inputs.main }}
+        IN_JSON: ${{ inputs.json }}
+      run: |
+        bin="$ACTION_PATH/target/release/paperlock"
+        target="$IN_PATH"
+        [ -n "$IN_MAIN" ] && target="$IN_PATH/$IN_MAIN"
+        if [ -n "$IN_JSON" ]; then
+          mkdir -p "$(dirname "$IN_JSON")"
+          set +e
+          "$bin" check --json "$target" > "$IN_JSON"
+          code=$?
+          set -e
+          echo "json=$IN_JSON" >> "$GITHUB_OUTPUT"
+          "$bin" check "$target" || true
+        else
+          set +e
+          "$bin" check "$target"
+          code=$?
+          set -e
+        fi
+        if [ "$code" -eq 0 ]; then echo "status=pass" >> "$GITHUB_OUTPUT"; else echo "status=fail" >> "$GITHUB_OUTPUT"; fi
+        exit "$code"
