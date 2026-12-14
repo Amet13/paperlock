@@ -64,6 +64,10 @@ column of the second data row.
 | `unknown-key` | `\pl{key}` has no `[[bind]]` in `paperlock.toml`. |
 | `unverifiable` | The result could not be read (missing file, missing path, not a number). |
 
+**JSON**: `--json` prints an array in the shared pipeline format
+([`finding-v1`](docs/schemas/finding-v1.schema.json)): `tool`, `rule`, `severity`, `file`, `line`,
+`message`, `fix_hint`, `docs_url`, plus paperlock's `key`, `found` and `expected`.
+
 **Exit codes**: `0` nothing to report, `1` findings, `2` paperlock could not run. Add `--json`
 to `check` for machine-readable findings.
 
