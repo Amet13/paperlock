@@ -5,6 +5,11 @@ on:
   push:
     branches: [main, 'claude/**', 'dependabot/**']
     paths: ["site/**", ".github/workflows/pages.yml"]
+  # A merge made with GITHUB_TOKEN starts no push workflow, so also deploy when CI finishes on main.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +21,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
