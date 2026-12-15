@@ -22,6 +22,12 @@ pub enum Rule {
     UnknownKey,
     /// The result could not be read, so the number is neither confirmed nor refuted.
     Unverifiable,
+    /// The results a figure was drawn from changed after the figure was recorded.
+    StaleFigure,
+    /// A figure listed in `paperlock.toml` does not exist.
+    MissingFigure,
+    /// A figure has no record, or the figure file changed since it was recorded.
+    UnlockedFigure,
 }
 
 pub use pipeline_core::Severity;
@@ -29,8 +35,10 @@ pub use pipeline_core::Severity;
 impl Rule {
     pub fn severity(self) -> Severity {
         match self {
-            Self::StaleNumber | Self::UnknownKey => Severity::Error,
-            Self::Unverifiable => Severity::Warning,
+            Self::StaleNumber | Self::UnknownKey | Self::StaleFigure | Self::MissingFigure => {
+                Severity::Error
+            }
+            Self::Unverifiable | Self::UnlockedFigure => Severity::Warning,
         }
     }
 
@@ -39,6 +47,11 @@ impl Rule {
             Self::StaleNumber => "Run `paperlock fix` to rewrite the number.",
             Self::UnknownKey => "Add a [[bind]] for the key in paperlock.toml or remove the mark.",
             Self::Unverifiable => "Check the source file and path in paperlock.toml.",
+            Self::StaleFigure => {
+                "Redraw the figure from the new results, then run `paperlock lock`."
+            }
+            Self::MissingFigure => "Create the figure or fix its path in paperlock.toml.",
+            Self::UnlockedFigure => "Run `paperlock lock` to record the figure and its results.",
         }
     }
 
@@ -51,6 +64,9 @@ impl Rule {
             Self::StaleNumber => "stale-number",
             Self::UnknownKey => "unknown-key",
             Self::Unverifiable => "unverifiable",
+            Self::StaleFigure => "stale-figure",
+            Self::MissingFigure => "missing-figure",
+            Self::UnlockedFigure => "unlocked-figure",
         }
     }
 }
@@ -176,7 +192,7 @@ enum Verdict {
     NoKey,
 }
 
-struct Results<'a> {
+pub(crate) struct Results<'a> {
     config: &'a Config,
     files: HashMap<PathBuf, Result<Value, String>>,
 }

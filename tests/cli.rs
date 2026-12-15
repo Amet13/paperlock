@@ -188,8 +188,121 @@ fn json_findings_follow_finding_schema_v1() {
 fn action_declares_the_shared_inputs() {
     let text =
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("action.yml")).unwrap();
-    for input in ["  path:", "  main:", "  json:"] {
+    for input in ["  path:", "  main:", "  json:", "  sarif:", "  fail-on:"] {
         assert!(text.contains(input), "action.yml misses input {input}");
     }
     assert!(text.contains("using: composite"));
+}
+
+#[test]
+fn sarif_file_lists_the_findings() {
+    let d = project("\\pl{acc}{1}\n", TOML, r#"{"acc": 0.5}"#);
+    let out = paperlock(d.path(), &["check", "--sarif", "out.sarif", "main.tex"]);
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value =
+        serde_json::from_slice(&fs::read(d.path().join("out.sarif")).unwrap()).unwrap();
+    assert_eq!(v["version"], "2.1.0");
+    let r = &v["runs"][0]["results"][0];
+    assert_eq!(r["ruleId"], "stale-number");
+    assert_eq!(
+        r["locations"][0]["physicalLocation"]["region"]["startLine"],
+        1
+    );
+}
+
+#[test]
+fn fail_on_error_ignores_warnings_and_never_ignores_all() {
+    let toml = format!("{TOML}[[bind]]\nkey='gone'\nsource='missing.json'\npath='a'\n");
+    let d = project("\\pl{gone}{3}\n", &toml, r#"{"acc": 0.5}"#);
+    // Only a warning (unverifiable): default fails, `error` passes.
+    assert_eq!(
+        paperlock(d.path(), &["check", "main.tex"]).status.code(),
+        Some(1)
+    );
+    let ok = paperlock(d.path(), &["check", "--fail-on", "error", "main.tex"]);
+    assert_eq!(ok.status.code(), Some(0));
+    let d = project("\\pl{acc}{1}\n", TOML, r#"{"acc": 0.5}"#);
+    let err = paperlock(d.path(), &["check", "--fail-on", "error", "main.tex"]);
+    assert_eq!(err.status.code(), Some(1));
+    let never = paperlock(d.path(), &["check", "--fail-on", "never", "main.tex"]);
+    assert_eq!(never.status.code(), Some(0));
+}
+
+fn figure_project() -> tempdir::Dir {
+    let toml = format!("{TOML}[[figure]]\nfile='fig.png'\nsource='r.json'\nrun='run'\n");
+    let d = project(
+        "\\pl{acc}{50.0}\\%\n",
+        &toml,
+        r#"{"acc": 0.5, "run": "r1"}"#,
+    );
+    fs::write(d.path().join("fig.png"), b"png-bytes").unwrap();
+    d
+}
+
+#[test]
+fn figure_is_unlocked_until_recorded_then_stale_when_the_run_changes() {
+    let d = figure_project();
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("unlocked-figure"), "{text}");
+
+    let lock = paperlock(d.path(), &["lock"]);
+    assert_eq!(lock.status.code(), Some(0));
+    assert!(d.path().join("paperlock.lock").is_file());
+    assert_eq!(
+        paperlock(d.path(), &["check", "main.tex"]).status.code(),
+        Some(0)
+    );
+
+    fs::write(d.path().join("r.json"), r#"{"acc": 0.5, "run": "r2"}"#).unwrap();
+    let out = paperlock(d.path(), &["check", "--json", "main.tex"]);
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v[0]["rule"], "stale-figure");
+    assert_finding_v1(&v[0]);
+    assert!(
+        v[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("run r1 became run r2")
+    );
+}
+
+#[test]
+fn missing_figure_is_an_error() {
+    let d = figure_project();
+    fs::remove_file(d.path().join("fig.png")).unwrap();
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("missing-figure"), "{text}");
+}
+
+#[test]
+fn import_turns_an_mlflow_csv_into_bindable_results() {
+    let d = tempdir::Dir::new();
+    fs::write(
+        d.path().join("runs.csv"),
+        "run_id,metrics.acc,params.lr\nr1,0.91,0.001\n",
+    )
+    .unwrap();
+    let out = paperlock(d.path(), &["import", "runs.csv", "--out", "results.json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value =
+        serde_json::from_slice(&fs::read(d.path().join("results.json")).unwrap()).unwrap();
+    assert_eq!(v["runs"][0]["metrics"]["acc"], 0.91);
+    // The imported file works as a bind source.
+    fs::write(d.path().join("main.tex"), "\\pl{acc}{91.0}\\%\n").unwrap();
+    fs::write(
+        d.path().join("paperlock.toml"),
+        "[[bind]]\nkey='acc'\nsource='results.json'\npath='runs.0.metrics.acc'\nformat='percent:1'\n",
+    )
+    .unwrap();
+    let c = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(
+        c.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&c.stdout)
+    );
 }
