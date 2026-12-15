@@ -24,6 +24,7 @@ todo = "warn"
 unimplemented = "warn"
 
 [dependencies]
+pipeline-core = { version = "0.3.0", git = "https://github.com/Amet13/paper-pipeline", rev = "9172f4b04c17a25eb7184186a99f2ab614feb4f2" }
 clap = { version = "4", features = ["derive"] }
 csv = "1"
 serde = { version = "1", features = ["derive"] }

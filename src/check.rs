@@ -24,15 +24,7 @@ pub enum Rule {
     Unverifiable,
 }
 
-/// Severity in the shared finding format (`paper-pipeline/finding/v1`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Severity {
-    /// The paper is wrong or the check is broken.
-    Error,
-    /// The tool could not tell; look at it.
-    Warning,
-}
+pub use pipeline_core::Severity;
 
 impl Rule {
     pub fn severity(self) -> Severity {
