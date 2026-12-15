@@ -64,3 +64,7 @@ over `assert!(x.is_empty())`. Run the checks again after merging main.
   When the entry checklist is a GO and `main` is green, release; fix failed release jobs yourself.
 - Shared repository rules (settings, rulesets, labels, CI conventions) are in
   [docs/repo-standards.md](docs/repo-standards.md); keep this repository inside them.
+
+## Shared files
+
+These files are copies from the hub, [paper-pipeline](https://github.com/Amet13/paper-pipeline) (`shared/MANIFEST` lists them): `CODE_OF_CONDUCT.md`, `docs/repo-standards.md`, `.github/scripts/issue.sh`, `.github/scripts/label-dependabot.sh` and the site CSS `pipeline.shared.css`. Change them there and run `scripts/sync-shared.sh`, never here. The shared Rust code is the `pipeline-core` crate in the hub.
