@@ -27,13 +27,18 @@ Rule ids (stable, documented in the README): `stale-number`, `unknown-key`, `unv
 - Part of a four-tool pipeline ([docs/pipeline.md](docs/pipeline.md)): keep the shared
   conventions there (exit codes, `file:line  rule-id  message`, `--json`).
 
-## Before you commit
+## Before you commit and push
+
+Run what CI runs and push only when it passes; a red push costs free CI minutes.
 
 ```bash
-cargo fmt --all
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 ```
+
+CI uses the newest stable clippy (`rustup update stable`); prefer `assert_eq!(x.len(), 0)`
+over `assert!(x.is_empty())`. Run the checks again after merging main.
 
 ## Working as an agent
 
@@ -42,10 +47,9 @@ cargo test --workspace
 - Never open a draft PR. Open it ready for review, add the `automerge` label, and let
   automerge land it once checks are green. Fix red CI by pushing a fix.
 - Never re-run or dispatch CI to push a merge through. If a PR head has no push CI run
-  (for example a bot merge commit from "Update branch"), push a real commit with your own
-  credentials: rebase the `claude/*` branch onto main and `git push --force-with-lease`, or add
-  a genuine small commit (a CHANGELOG line); never an empty commit. Re-run only a job that
-  failed for a runner or network reason, once, with `rerun-failed-jobs`.
+  (for example a bot merge commit from "Update branch"), push a small genuine commit (a
+  CHANGELOG line), never an empty one. Re-run only a job that failed for a runner or
+  network reason, once, with `rerun-failed-jobs`.
 - Batch commits: every push starts a full run, and CI minutes are limited. PR checks run on
   Linux only; Windows runs on main, macOS weekly.
 - `.github/` and supply-chain files (`deny.toml`, `rust-toolchain.toml`, `action.yml`,
@@ -60,14 +64,3 @@ cargo test --workspace
   When the entry checklist is a GO and `main` is green, release; fix failed release jobs yourself.
 - Shared repository rules (settings, rulesets, labels, CI conventions) are in
   [docs/repo-standards.md](docs/repo-standards.md); keep this repository inside them.
-
-## Before every push
-
-Run the same lint, format and type checks CI runs, locally, and push only when they all pass. A push that goes red costs free CI minutes and holds up the merge queue. Never push a fix you did not run.
-
-```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-```
-
-CI uses the newest stable clippy, which can be newer than yours (`rustup update stable`). Prefer `assert_eq!(x.len(), 0)` over `assert!(x.is_empty())`. After merging main into a branch, run the checks again before pushing the merge.
