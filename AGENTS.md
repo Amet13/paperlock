@@ -56,8 +56,11 @@ over `assert!(x.is_empty())`. Run the checks again after merging main.
   install scripts, `.cargo/config`) are protected: `.github/scripts/protected-files.sh` makes
   automerge refuse a PR that touches them, so those PRs wait for a person. Do not try to
   loosen that guard.
-- Before new work, bring your open `claude/*` PRs up to date with main (merge main, never
-  force-push shared history) and claim an issue by commenting before you start it.
+- Never bring a PR up to date with main through GitHub ("Update branch", the update-branch
+  API, a workflow using GITHUB_TOKEN): commits made with GITHUB_TOKEN start no CI, so the
+  required "CI passed" check never reports and automerge stalls. main is not a
+  required-up-to-date branch; a green PR that is behind main merges as it is (squash). Only
+  on a real conflict, merge or rebase locally and push with your own git credentials and claim an issue by commenting before you start it.
 - Keep workflow actions pinned to full commit SHAs, `permissions: contents: read` by default,
   and `persist-credentials: false` on every checkout.
 - Releases are automatic and need no approval ([RELEASING.md](RELEASING.md)); never tag by hand.
