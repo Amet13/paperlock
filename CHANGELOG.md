@@ -4,6 +4,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Added
+
+- A cargo-fuzz target (`fuzz/`) that feeds arbitrary input to the mark scanner, config, CSV and path parsers.
+
 ## 0.3.0 - 2026-12-15
 
 ### Changed
