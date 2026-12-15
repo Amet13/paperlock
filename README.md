@@ -5,7 +5,7 @@
 **Lock the numbers in your paper to the results that produced them.**
 
 Part of the paper pipeline:
-paperlock → [overfull](https://github.com/Amet13/overfull) → [proofback](https://github.com/Amet13/proofback) ([hub](https://github.com/Amet13/paper-pipeline))
+paperlock → [overfull](https://github.com/Amet13/overfull) → [proofback](https://github.com/Amet13/proofback)
 
 </div>
 
@@ -84,7 +84,7 @@ Release binaries and a GitHub Action will follow.
 
 ## The paper pipeline
 
-paperlock is one of three tools that cover a paper from experiment to camera-ready (with overfull and proofback). The shared pieces live in the [paper-pipeline](https://github.com/Amet13/paper-pipeline) hub. See
+paperlock is one of three tools that cover a paper from experiment to camera-ready (with overfull and proofback). See
 [docs/pipeline.md](docs/pipeline.md).
 
 ## License

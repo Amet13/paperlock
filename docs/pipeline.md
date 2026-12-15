@@ -3,9 +3,7 @@
 Three small tools that cover the life of a machine learning paper, from the first
 experiment to the camera-ready PDF. Each one works alone. Together they make sure the
 paper says what the experiments showed, builds cleanly, meets the venue's rules, survives
-review and ships correctly. The [paper-pipeline](https://github.com/Amet13/paper-pipeline)
-repository is the hub: the shared finding format, repository standards and common library
-that the three tools build on.
+review and ships correctly.
 
 ```
 experiment ──► draft ──► submit ──► reviews ──► rebuttal ──► camera-ready ──► arXiv
@@ -46,8 +44,6 @@ overfull pack paper/main.tex -o out/  # flat, clean bundle for the venue and arX
 
 ## Status
 
-The three tools are released on one version line (0.3.x). The hub has no releases or tags; the tools pin `pipeline-core` by commit. Shared pieces such
-as the finding format and the repository standards are agreed in the hub first and then
-copied into each tool (`shared/` and `scripts/sync-shared.sh`).
+The three tools are released on one version line (0.3.x).
 
 Product strategy, roadmap and success metrics: [strategy](https://github.com/Amet13/paperlock/blob/main/docs/strategy.md).
