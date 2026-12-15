@@ -6,8 +6,8 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ### Changed
 
-- Docs and site: the pipeline is three tools (paperlock, overfull, proofback) plus the paper-pipeline hub (formerly shipout), which has no site: the header strip and cards link to its GitHub repository. Links point at the hub; shared docs and the finding schema are re-synced from it.
-- The LaTeX reader and finding severity now come from the shared `pipeline-core` crate (in the paper-pipeline repo).
+- Docs and site: the pipeline is three tools (paperlock, overfull, proofback). The header strip, cards, footer, README and pipeline page no longer mention the shared hub repository or shipout.
+- The LaTeX reader and finding severity now come from the shared `pipeline-core` crate.
 
 ### Added
 
