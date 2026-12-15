@@ -18,10 +18,7 @@ experiment ──► draft ──► submit ──► reviews ──► rebuttal
 | Before you submit, and camera-ready | [overfull](https://github.com/Amet13/overfull) | Does it build, are the references real, does it meet the venue's rules, and is the final source flat, clean and packaged for the venue and arXiv? |
 | After they read it | [proofback](https://github.com/Amet13/proofback) | Which source line does each reviewer comment point to, and what did you do about it? |
 
-Packaging for camera-ready and arXiv lives today in the `shipout` command of the hub
-repository. It moves into `overfull pack`
-([paper-pipeline#71](https://github.com/Amet13/paper-pipeline/issues/71)); `shipout` is
-not a fourth tool.
+Packaging for camera-ready and arXiv is `overfull pack`.
 
 ## Shared conventions
 
@@ -44,13 +41,12 @@ coding agent:
 paperlock check paper/main.tex        # numbers match results/*.json
 overfull check paper/main.tex         # builds, references, venue rules
 proofback import reviews.pdf          # after the reviews arrive
-shipout check paper/main.tex          # before the camera-ready (moves to overfull pack)
-shipout pack paper/main.tex -o out/   # flat, clean bundle for the venue and arXiv
+overfull pack paper/main.tex -o out/  # flat, clean bundle for the venue and arXiv
 ```
 
 ## Status
 
-The three tools and the hub are released on one version line (0.3.x). Shared pieces such
+The three tools are released on one version line (0.3.x). The hub has no releases or tags; the tools pin `pipeline-core` by commit. Shared pieces such
 as the finding format and the repository standards are agreed in the hub first and then
 copied into each tool (`shared/` and `scripts/sync-shared.sh`).
 
