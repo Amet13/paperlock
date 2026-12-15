@@ -48,4 +48,4 @@ overfull and proofback are released. paperlock and shipout are new: each has a f
 working slice (see its README for what exists today). Shared pieces such as a common
 finding format are agreed here first and then added to each tool; none is built yet.
 
-Product strategy, roadmap and success metrics: [strategy.md](strategy.md).
+Product strategy, roadmap and success metrics: [strategy](https://github.com/Amet13/paperlock/blob/main/docs/strategy.md).
