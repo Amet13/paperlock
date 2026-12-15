@@ -4,6 +4,15 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-15
+
+### Changed
+
+- Version line: paperlock, overfull, proofback and shipout now share one release cycle and version line, starting with 0.3.0 for all four. No change in behaviour or output.
+- Site: one header, hero, footer and page width on all four tool sites (design system v4).
+- Website deploys after CI finishes on `main`.
+- Release: the release pull request is opened with a real token so its required check runs.
+
 ## 0.2.0 - 2026-12-14
 
 ### Added
