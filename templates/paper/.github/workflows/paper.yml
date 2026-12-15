@@ -1,0 +1,30 @@
+name: Paper
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  paper:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # lets the SARIF upload show findings as annotations
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every number in the paper matches the results.
+      # Pin to a release tag once one has the sarif and fail-on inputs.
+      - uses: Amet13/paperlock@main
+        with:
+          main: main.tex
+          sarif: paperlock.sarif
+          fail-on: error
+      # It builds, references are real, the venue's rules hold.
+      - uses: Amet13/overfull@v0.3.0
+        with:
+          fail-on: error

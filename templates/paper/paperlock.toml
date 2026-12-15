@@ -1,0 +1,18 @@
+# Where each \pl{key}{value} in the paper comes from.
+[[bind]]
+key = "acc"
+source = "results/metrics.json"
+path = "test.accuracy"
+format = "percent:1"
+
+[[bind]]
+key = "f1"
+source = "results/metrics.json"
+path = "test.f1"
+format = "fixed:3"
+
+# Optional: record a figure with the run that drew it, then `paperlock lock`.
+# [[figure]]
+# file = "figures/accuracy.pdf"
+# source = "results/metrics.json"
+# run = "run_id"

@@ -7,7 +7,10 @@
 
 pub mod check;
 pub mod config;
+pub mod figure;
 pub mod format;
+pub mod import;
+pub mod sarif;
 pub mod scan;
 pub mod source;
 

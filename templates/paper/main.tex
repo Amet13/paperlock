@@ -1,0 +1,16 @@
+\documentclass{article}
+% Printed by `paperlock sty`: \pl{key}{value} prints value; paperlock checks it against results/.
+\newcommand{\pl}[2]{#2}
+
+\begin{document}
+\title{Your paper}
+\author{Anonymous}
+\maketitle
+
+\begin{abstract}
+Our model reaches \pl{acc}{91.2}\% accuracy.
+\end{abstract}
+
+\section{Results}
+The F1 score is \pl{f1}{0.884}.
+\end{document}

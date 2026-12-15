@@ -17,6 +17,14 @@ inputs:
     description: File to write the findings to as JSON (shared finding format v1), relative to the workspace. Empty means no file.
     required: false
     default: ''
+  sarif:
+    description: File to write the findings to as SARIF 2.1.0, relative to the workspace. Upload it with github/codeql-action/upload-sarif to get code-scanning annotations. Empty means no file.
+    required: false
+    default: ''
+  fail-on:
+    description: "Which findings fail the step: warning (any finding), error (errors only) or never."
+    required: false
+    default: warning
 outputs:
   status:
     description: "pass when every number matches, fail when there are findings."
@@ -24,6 +32,9 @@ outputs:
   json:
     description: Path to the JSON file, when the json input is set.
     value: ${{ steps.run.outputs.json }}
+  sarif:
+    description: Path to the SARIF file, when the sarif input is set.
+    value: ${{ steps.run.outputs.sarif }}
 runs:
   using: composite
   steps:
@@ -40,21 +51,29 @@ runs:
         IN_PATH: ${{ inputs.path }}
         IN_MAIN: ${{ inputs.main }}
         IN_JSON: ${{ inputs.json }}
+        IN_SARIF: ${{ inputs.sarif }}
+        IN_FAIL_ON: ${{ inputs.fail-on }}
       run: |
         bin="$ACTION_PATH/target/release/paperlock"
         target="$IN_PATH"
         [ -n "$IN_MAIN" ] && target="$IN_PATH/$IN_MAIN"
+        args=(check --fail-on "$IN_FAIL_ON")
+        if [ -n "$IN_SARIF" ]; then
+          mkdir -p "$(dirname "$IN_SARIF")"
+          args+=(--sarif "$IN_SARIF")
+          echo "sarif=$IN_SARIF" >> "$GITHUB_OUTPUT"
+        fi
         if [ -n "$IN_JSON" ]; then
           mkdir -p "$(dirname "$IN_JSON")"
           set +e
-          "$bin" check --json "$target" > "$IN_JSON"
+          "$bin" "${args[@]}" --json "$target" > "$IN_JSON"
           code=$?
           set -e
           echo "json=$IN_JSON" >> "$GITHUB_OUTPUT"
-          "$bin" check "$target" || true
+          "$bin" check --fail-on never "$target" || true
         else
           set +e
-          "$bin" check "$target"
+          "$bin" "${args[@]}" "$target"
           code=$?
           set -e
         fi

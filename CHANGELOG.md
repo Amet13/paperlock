@@ -11,6 +11,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ### Added
 
+- `check --sarif FILE` writes the findings as SARIF 2.1.0, and `check --fail-on warning|error|never` chooses which findings give exit code 1. The Action has matching `sarif` and `fail-on` inputs.
+- Figure binding: list a `[[figure]]` (file, source, optional run id path) in `paperlock.toml`, run `paperlock lock` to record the figure and its results in `paperlock.lock`, and `check` reports `stale-figure` when the results change afterwards, `missing-figure` and `unlocked-figure`.
+- `paperlock import FILE [--out FILE]` turns a Weights & Biases or MLflow export (.json or .csv) into one results file to bind to, without network access.
+- `templates/paper`: a paper with `paperlock.toml` and a CI workflow for paperlock and overfull, ready to use as a template repository.
 - A cargo-fuzz target (`fuzz/`) that feeds arbitrary input to the mark scanner, config, CSV and path parsers.
 
 ## 0.3.0 - 2026-12-15

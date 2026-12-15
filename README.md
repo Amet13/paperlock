@@ -63,6 +63,31 @@ column of the second data row.
 | `stale-number` | The number in the paper differs from the result. |
 | `unknown-key` | `\pl{key}` has no `[[bind]]` in `paperlock.toml`. |
 | `unverifiable` | The result could not be read (missing file, missing path, not a number). |
+| `stale-figure` | The results a `[[figure]]` was drawn from changed after `paperlock lock` recorded it. |
+| `missing-figure` | A `[[figure]]` file does not exist. |
+| `unlocked-figure` | A `[[figure]]` has no record in `paperlock.lock`, or the figure changed since. |
+
+**Figures**: list each figure with the results file it was drawn from, then record it:
+
+```toml
+[[figure]]
+file = "figures/accuracy.pdf"
+source = "results/metrics.json"
+run = "run_id"                  # optional: a path inside the source that holds the run id
+```
+
+`paperlock lock` writes SHA-256 hashes to `paperlock.lock` (commit it). `check` then reports a
+figure whose results changed since, so a stale plot cannot ship.
+
+**Experiment exports**: `paperlock import runs.csv --out results/runs.json` reads a Weights & Biases
+or MLflow export (.json or .csv) into `{"runs": [{"id", "name", "metrics", "params"}]}`. Bind
+to it with a path such as `runs.0.metrics.accuracy`. Nothing is fetched from the network.
+
+**SARIF and severity**: `check --sarif out.sarif` writes SARIF 2.1.0 for GitHub code scanning.
+`--fail-on error` fails only on errors, `--fail-on never` never fails on findings (default
+`warning`: any finding fails). The Action has the same `sarif` and `fail-on` inputs.
+
+**Template**: [`templates/paper`](templates/paper) is a paper with paperlock and overfull in CI.
 
 **JSON**: `--json` prints an array in the shared pipeline format
 ([`finding-v1`](docs/schemas/finding-v1.schema.json)): `tool`, `rule`, `severity`, `file`, `line`,

@@ -11,6 +11,17 @@ use crate::format::Format;
 struct Raw {
     #[serde(default)]
     bind: Vec<RawBind>,
+    #[serde(default)]
+    figure: Vec<RawFigure>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFigure {
+    file: String,
+    source: String,
+    #[serde(default)]
+    run: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,11 +45,34 @@ pub struct Binding {
     pub format: Format,
 }
 
+/// A figure produced from a results file: paperlock records both and notices when the run changes.
+#[derive(Debug, Clone)]
+pub struct Figure {
+    /// The figure file, relative to the project root.
+    pub file: PathBuf,
+    /// The results file the figure was drawn from, relative to the project root.
+    pub source: PathBuf,
+    /// Optional dotted path inside `source` that holds the run id.
+    pub run: Option<String>,
+    /// Line of this entry in `paperlock.toml`.
+    pub line: usize,
+}
+
 #[derive(Debug)]
 pub struct Config {
     /// The folder that holds `paperlock.toml`; sources are read from inside it.
     pub root: PathBuf,
     pub bindings: Vec<Binding>,
+    pub figures: Vec<Figure>,
+}
+
+fn inside(p: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(p);
+    let bad = path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)));
+    (!bad && !p.is_empty()).then_some(path)
 }
 
 impl Config {
@@ -84,9 +118,35 @@ impl Config {
                 format,
             });
         }
+        let mut figures: Vec<Figure> = Vec::new();
+        for f in raw.figure {
+            let (Some(file), Some(source)) = (inside(&f.file), inside(&f.source)) else {
+                return Err(format!(
+                    "paperlock.toml: figure {:?} and its source must be relative paths inside the project.",
+                    f.file
+                ));
+            };
+            if figures.iter().any(|x| x.file == file) {
+                return Err(format!(
+                    "paperlock.toml: figure {:?} is listed twice. Keep one.",
+                    f.file
+                ));
+            }
+            let line = text
+                .lines()
+                .position(|l| l.contains(&f.file))
+                .map_or(1, |i| i + 1);
+            figures.push(Figure {
+                file,
+                source,
+                run: f.run,
+                line,
+            });
+        }
         Ok(Self {
             root: root.to_path_buf(),
             bindings,
+            figures,
         })
     }
 

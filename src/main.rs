@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use paperlock::{Config, Finding, check::collect_files, check_files, fix_files};
+use paperlock::{Config, Finding, Severity, check::collect_files, check_files, fix_files};
 
 /// Keep the numbers in your LaTeX paper in step with your experiment results.
 #[derive(Parser)]
@@ -16,6 +16,16 @@ struct Cli {
     command: Cmd,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum FailOn {
+    /// Any finding fails.
+    Warning,
+    /// Only errors fail.
+    Error,
+    /// Findings never fail the run.
+    Never,
+}
+
 #[derive(Subcommand)]
 enum Cmd {
     /// Report every number in the paper that differs from the results.
@@ -25,6 +35,25 @@ enum Cmd {
         /// Print findings as JSON.
         #[arg(long)]
         json: bool,
+        /// Also write findings to FILE as SARIF 2.1.0 (GitHub code-scanning annotations).
+        #[arg(long, value_name = "FILE")]
+        sarif: Option<PathBuf>,
+        /// Which findings give exit code 1: `warning` (any finding, the default), `error`, or `never`.
+        #[arg(long, value_enum, default_value = "warning")]
+        fail_on: FailOn,
+    },
+    /// Record each [[figure]] with the results it was drawn from, in paperlock.lock.
+    Lock {
+        /// A folder at or below the one that holds paperlock.toml. Default: the current folder.
+        path: Option<PathBuf>,
+    },
+    /// Turn a Weights & Biases or `MLflow` export (.json or .csv) into a results file to bind to.
+    Import {
+        /// The exported file.
+        file: PathBuf,
+        /// Write the results here instead of printing them.
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
     },
     /// Rewrite every stale number in place.
     Fix { paths: Vec<PathBuf> },
@@ -72,9 +101,50 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             print!("{STY}");
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Check { paths, json } => {
+        Cmd::Lock { path } => {
+            let dir = path.unwrap_or_else(|| PathBuf::from("."));
+            let config = Config::discover(&dir)?;
+            let n = paperlock::figure::lock(&config)?;
+            println!(
+                "Recorded {n} figure(s) in {}.",
+                paperlock::figure::LOCK_FILE
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Import { file, out } => {
+            let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let ext = file
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default();
+            let v = paperlock::import::import(&bytes, ext)
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+            let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+            match out {
+                Some(p) => {
+                    std::fs::write(&p, format!("{text}\n"))
+                        .map_err(|e| format!("{}: {e}", p.display()))?;
+                    println!("Wrote {}.", p.display());
+                }
+                None => println!("{text}"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Check {
+            paths,
+            json,
+            sarif,
+            fail_on,
+        } => {
             let (config, files) = setup(paths)?;
-            let findings = check_files(&config, &files)?;
+            let mut findings = check_files(&config, &files)?;
+            findings.extend(paperlock::figure::check(&config)?);
+            if let Some(p) = sarif {
+                let log = paperlock::sarif::log(&findings);
+                let text = serde_json::to_string_pretty(&log).map_err(|e| e.to_string())?;
+                std::fs::write(&p, format!("{text}\n"))
+                    .map_err(|e| format!("{}: {e}", p.display()))?;
+            }
             if json {
                 println!(
                     "{}",
@@ -83,10 +153,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             } else {
                 print_text(&findings);
             }
-            Ok(if findings.is_empty() {
-                ExitCode::SUCCESS
-            } else {
+            let failing = match fail_on {
+                FailOn::Never => false,
+                FailOn::Warning => !findings.is_empty(),
+                FailOn::Error => findings.iter().any(|f| f.severity == Severity::Error),
+            };
+            Ok(if failing {
                 ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
             })
         }
         Cmd::Fix { paths } => {
