@@ -6,7 +6,7 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ### Changed
 
-- The LaTeX reader and finding severity now come from the shared `pipeline-core` crate (in the shipout repo, which is becoming the pipeline library).
+- The LaTeX reader and finding severity now come from the shared `pipeline-core` crate (in the paper-pipeline repo).
 
 ### Added
 

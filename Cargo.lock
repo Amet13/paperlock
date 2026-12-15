@@ -186,7 +186,7 @@ dependencies = [
 [[package]]
 name = "pipeline-core"
 version = "0.3.0"
-source = "git+https://github.com/Amet13/shipout?rev=9172f4b04c17a25eb7184186a99f2ab614feb4f2#9172f4b04c17a25eb7184186a99f2ab614feb4f2"
+source = "git+https://github.com/Amet13/paper-pipeline?rev=9172f4b04c17a25eb7184186a99f2ab614feb4f2#9172f4b04c17a25eb7184186a99f2ab614feb4f2"
 dependencies = [
  "serde",
 ]
