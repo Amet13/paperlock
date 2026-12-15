@@ -15,6 +15,9 @@ cargo build
 cargo test --workspace
 ```
 
+No local Rust? Open the repository in a dev container (VS Code "Reopen in Container" or
+GitHub Codespaces): `.devcontainer/` installs the toolchain and builds once.
+
 Before you push, run what CI runs:
 
 ```bash
