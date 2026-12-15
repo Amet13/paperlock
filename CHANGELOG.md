@@ -4,6 +4,8 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-15
+
 ### Changed
 
 - Docs and site: the pipeline is three tools (paperlock, overfull, proofback). The header strip, cards, footer, README and pipeline page no longer mention the shared hub repository or shipout.
