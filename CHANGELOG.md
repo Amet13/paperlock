@@ -4,6 +4,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Changed
+
+- The LaTeX reader and finding severity now come from the shared `pipeline-core` crate (in the shipout repo, which is becoming the pipeline library).
+
 ### Added
 
 - A cargo-fuzz target (`fuzz/`) that feeds arbitrary input to the mark scanner, config, CSV and path parsers.

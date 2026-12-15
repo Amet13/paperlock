@@ -1,6 +1,8 @@
 //! Finding `\pl{key}{value}` marks and `\input` lines in LaTeX source.
 
 use std::ops::Range;
+
+use pipeline_core::tex::{each_code_line, group};
 use std::path::{Component, Path, PathBuf};
 
 /// One `\pl{key}{value}` in the source.
@@ -12,52 +14,6 @@ pub struct Mark {
     pub line: usize,
     /// Byte range of `value` inside the file text.
     pub value_span: Range<usize>,
-}
-
-/// The part of `line` before an unescaped `%`.
-fn code_part(line: &str) -> &str {
-    let mut backslashes = 0;
-    for (i, c) in line.char_indices() {
-        match c {
-            '\\' => backslashes += 1,
-            '%' if backslashes % 2 == 0 => return &line[..i],
-            _ => backslashes = 0,
-        }
-    }
-    line
-}
-
-/// Reads a `{...}` group starting at `start` (which must be `{`); returns the inner byte range.
-fn group(text: &str, start: usize) -> Option<Range<usize>> {
-    let bytes = text.as_bytes();
-    if bytes.get(start) != Some(&b'{') {
-        return None;
-    }
-    let mut depth = 0usize;
-    let mut i = start;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\\' => i += 1,
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(start + 1..i);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
-
-fn each_code_line(text: &str, mut f: impl FnMut(usize, usize, &str)) {
-    let mut offset = 0;
-    for (n, line) in text.split_inclusive('\n').enumerate() {
-        f(n + 1, offset, code_part(line));
-        offset += line.len();
-    }
 }
 
 pub fn marks(text: &str) -> Vec<Mark> {
