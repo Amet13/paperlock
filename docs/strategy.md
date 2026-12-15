@@ -1,6 +1,6 @@
 # Paper pipeline: product strategy
 
-Status: agreed 2026-12-12. Canonical copy: `docs/strategy.md` in each of the four repos. Update all four together.
+Status: agreed 2026-12-12. Canonical copy: `docs/strategy.md` in this repo (the hub keeps no copy). Updated 2026-12-15: three tools plus the paper-pipeline hub; shipout folds into `overfull pack` (paper-pipeline#71).
 
 ## 1. The problem
 
@@ -25,7 +25,7 @@ Secondary: theses and journals (overfull and proofback already cover them), work
 
 One sentence: **A set of small, offline, deterministic tools that take a LaTeX paper from experiment to camera-ready without a silent mistake.**
 
-Principles, shared by all four tools (these are the product):
+Principles, shared by all three tools (these are the product):
 1. Offline and private by default. No telemetry, no accounts. Network lookups (reference checks) are explicit and documented.
 2. Fixed rules, no model decides. A model may write the paper; it never decides a check. Output states "unknown" rather than guess.
 3. One contract: `file:line  rule-id  message`, `--json`, exit codes 0/1/2, stable rule ids, plain config in the repo root, one GitHub Action each.
@@ -41,25 +41,25 @@ Against alternatives:
 
 Moat: venue profiles with sources and check dates (a maintenance routine, run by scheduled agents), a stable cross-tool contract, and being the thing agents already know how to call.
 
-## 4. How the four tools fit
+## 4. How the three tools and the hub fit
 
 ```
-experiment ─► paperlock ─► overfull ─► (reviews) proofback ─► shipout ─► arXiv / camera-ready
+experiment ─► paperlock ─► overfull ─► (reviews) proofback ─► overfull pack ─► arXiv / camera-ready
 ```
 
 | Tool | Stage | Core promise | Status |
 |---|---|---|---|
 | paperlock | Results into paper | Every number in the paper matches the run that produced it | New: first slice |
-| overfull | Before submit | It builds, references are real, it meets the venue's rules | Released, mature |
+| overfull | Before submit, and camera-ready (`overfull pack`, in progress) | It builds, references are real, it meets the venue's rules; the final source is flat, clean and packaged | Released, mature |
 | proofback | After reviews | Each reviewer mark maps to a source line; replies are tracked | Released, mature |
-| shipout | Camera-ready | Flat, clean, anonymous-or-not bundle for venue and arXiv | New: first slice |
+| paper-pipeline (hub) | Shared contract | Finding schema, repository standards, common library; carries the `shipout` packer until it folds into overfull | Released |
 
 Integration surface, in priority order:
-1. **Shared finding format** (JSON schema `paper-pipeline/finding/v1`: tool, rule, severity, file, line, message, fix hint, docs url). One schema file, versioned, vendored in each repo, validated in each repo's CI. Lets one dashboard, one SARIF export and one agent skill serve all four.
+1. **Shared finding format** (JSON schema `paper-pipeline/finding/v1`: tool, rule, severity, file, line, message, fix hint, docs url). One schema file, versioned, vendored in each repo, validated in each repo's CI. Lets one dashboard, one SARIF export and one agent skill serve all three.
 2. **One GitHub Action surface** with identical inputs (`path`, `main`, `json`, `sarif`, `fail-on`), plus a composite "paper-pipeline" workflow template that runs whichever tools are configured.
 3. **SARIF output** so findings show up as GitHub code-scanning annotations on PRs.
 4. **Agent surface**: the same skill/MCP conventions in every repo (overfull and proofback already ship these); a single "paper pipeline" skill that tells an agent the order to run tools and how to read findings.
-5. **Web**: each tool keeps its own GitHub Pages site; all four share a header strip linking the sibling tools and the "From draft to camera-ready" guide (lives in overfull's site). The browser check (overfull) and browser app (proofback) are the zero-install entry points; paperlock and shipout get a browser demo later if reach justifies it.
+5. **Web**: each tool keeps its own GitHub Pages site; all share a header strip linking the sibling tools and the "From draft to camera-ready" guide (lives in overfull's site). The browser check (overfull) and browser app (proofback) are the zero-install entry points; paperlock and shipout get a browser demo later if reach justifies it.
 6. **Template repo**: a venue-ready paper template with `overfull.yml`, `paperlock.toml`, CI and Action wired up, submitted to the Overleaf gallery. It is the best acquisition channel and the best integration test.
 
 Brand: no new umbrella brand. The descriptive name is "the paper pipeline"; each tool keeps its own name and a one-line "Part of the paper pipeline" cross-link. A separate brand would need a domain and a GitHub org for no benefit at this size. Revisit if the four sites reach 10k monthly visitors combined.
@@ -71,14 +71,14 @@ Milestone names are outcomes. Rough timing is in weeks from 2026-12-12; schedule
 **M1 Foundations (weeks 0-3)**
 - Shared finding schema v1 and docs (this strategy, conventions page).
 - paperlock: results bindings for JSON/CSV, `check` and `sync`, tables and macros, release pipeline, Action.
-- shipout: `check` (comments, anonymity, flat source), `pack` (flatten, strip, bundle), release pipeline, Action.
-- Cross-links and the shared header strip in all four sites and READMEs.
-- Release pipelines, binaries, install scripts for paperlock and shipout matching overfull/proofback.
+- shipout (in the hub, folding into `overfull pack`): `check` (comments, anonymity, flat source), `pack` (flatten, strip, bundle), release pipeline, Action.
+- Cross-links and the shared header strip in all three tool sites and READMEs and the hub.
+- Release pipelines, binaries, install scripts for paperlock matching overfull/proofback.
 
 **M2 Integrated flow (weeks 3-8)**
-- SARIF output in all four. `fail-on` severity in all four Actions.
+- SARIF output in all three. `fail-on` severity in all three Actions.
 - Composite workflow template and Overleaf-gallery template repo.
-- shipout: venue profiles (NeurIPS, ICLR, ICML, CVPR, ACL), arXiv metadata and license check, clean-build verification of the packed bundle.
+- overfull pack (from shipout): venue profiles (NeurIPS, ICLR, ICML, CVPR, ACL), arXiv metadata and license check, clean-build verification of the packed bundle.
 - paperlock: W&B and MLflow run export import, figure binding (figure hash vs run id).
 - overfull: leftover edit marks, deeper anonymity, required sections per venue (issues already open).
 - proofback: OpenReview-style rebuttal workspace, review-point CI gate.
@@ -107,7 +107,7 @@ Review monthly in a rolling doc maintained by the scheduled agents.
 
 - Venue rules change: mitigated by dated, sourced profiles and monthly freshness runs.
 - False positives erode trust: severity levels, per-rule disable, corpus tests, "unknown" rather than guess.
-- Four small tools look like sprawl: shared contract and a single guide page; treat them as one product with four entry points.
+- Three small tools look like sprawl: shared contract and a single guide page; treat them as one product with three entry points.
 - Maintainer bandwidth (one person plus agents): free-tier CI discipline, automerge on green, security guards unchanged.
 - Name collisions for the new tools: check before any marketplace listing; renaming is cheap at this stage.
 

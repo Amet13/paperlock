@@ -1,8 +1,8 @@
 # Releasing paperlock
 
 Releases are planned, gated and published by agents and workflows. No person approves one.
-This page is the process; every tool in the paper pipeline (overfull, proofback, paperlock,
-shipout) uses the same one. Shared repository rules are in [docs/repo-standards.md](docs/repo-standards.md).
+This page is the process; every repository in the paper pipeline (overfull, proofback, paperlock
+and the paper-pipeline hub) uses the same one. Shared repository rules are in [docs/repo-standards.md](docs/repo-standards.md).
 
 ## Release types
 

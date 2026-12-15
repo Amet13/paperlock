@@ -1,6 +1,6 @@
 # paperlock
 
-> Lock the numbers in your paper to the results that produced them. Part of the paper pipeline (paperlock, overfull, proofback, shipout).
+> Lock the numbers in your paper to the results that produced them. Part of the paper pipeline (paperlock, overfull, proofback; hub: paper-pipeline).
 
 - [README](https://github.com/Amet13/paperlock/blob/main/README.md)
 - [Pipeline](https://github.com/Amet13/paperlock/blob/main/docs/pipeline.md)

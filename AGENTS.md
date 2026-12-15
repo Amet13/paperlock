@@ -3,7 +3,7 @@
 Guidance for coding agents working on **paperlock** itself.
 
 paperlock checks that the numbers in a LaTeX paper match the latest experiment results. It
-is the "results into the paper" step of a four-tool pipeline (overfull, proofback, shipout).
+is the "results into the paper" step of a three-tool pipeline (overfull, proofback) whose shared files live in the paper-pipeline hub.
 
 ## Layout
 

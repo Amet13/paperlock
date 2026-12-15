@@ -1,21 +1,27 @@
 # The paper pipeline
 
-Four small tools that cover the life of a machine learning paper, from the first
+Three small tools that cover the life of a machine learning paper, from the first
 experiment to the camera-ready PDF. Each one works alone. Together they make sure the
 paper says what the experiments showed, builds cleanly, meets the venue's rules, survives
-review and ships correctly.
+review and ships correctly. The [paper-pipeline](https://github.com/Amet13/paper-pipeline)
+repository is the hub: the shared finding format, repository standards and common library
+that the three tools build on.
 
 ```
 experiment ──► draft ──► submit ──► reviews ──► rebuttal ──► camera-ready ──► arXiv
-   paperlock      overfull              proofback                 shipout
+   paperlock      overfull              proofback                overfull pack
 ```
 
 | Stage | Tool | Question it answers |
 |---|---|---|
 | Results into the paper | [paperlock](https://github.com/Amet13/paperlock) | Does every number in the paper still match the latest run? |
-| Before you submit | [overfull](https://github.com/Amet13/overfull) | Does it build, are the references real, does it meet the venue's rules? |
+| Before you submit, and camera-ready | [overfull](https://github.com/Amet13/overfull) | Does it build, are the references real, does it meet the venue's rules, and is the final source flat, clean and packaged for the venue and arXiv? |
 | After they read it | [proofback](https://github.com/Amet13/proofback) | Which source line does each reviewer comment point to, and what did you do about it? |
-| Camera-ready and arXiv | [shipout](https://github.com/Amet13/shipout) | Is the final source anonymous (or not), flat, clean and packaged for the venue and arXiv? |
+
+Packaging for camera-ready and arXiv lives today in the `shipout` command of the hub
+repository. It moves into `overfull pack`
+([paper-pipeline#71](https://github.com/Amet13/paper-pipeline/issues/71)); `shipout` is
+not a fourth tool.
 
 ## Shared conventions
 
@@ -38,14 +44,14 @@ coding agent:
 paperlock check paper/main.tex        # numbers match results/*.json
 overfull check paper/main.tex         # builds, references, venue rules
 proofback import reviews.pdf          # after the reviews arrive
-shipout check paper/main.tex          # before the camera-ready
+shipout check paper/main.tex          # before the camera-ready (moves to overfull pack)
 shipout pack paper/main.tex -o out/   # flat, clean bundle for the venue and arXiv
 ```
 
 ## Status
 
-overfull and proofback are released. paperlock and shipout are new: each has a first
-working slice (see its README for what exists today). Shared pieces such as a common
-finding format are agreed here first and then added to each tool; none is built yet.
+The three tools and the hub are released on one version line (0.3.x). Shared pieces such
+as the finding format and the repository standards are agreed in the hub first and then
+copied into each tool (`shared/` and `scripts/sync-shared.sh`).
 
 Product strategy, roadmap and success metrics: [strategy](https://github.com/Amet13/paperlock/blob/main/docs/strategy.md).
