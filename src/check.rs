@@ -28,6 +28,8 @@ pub enum Rule {
     MissingFigure,
     /// A figure has no record, or the figure file changed since it was recorded.
     UnlockedFigure,
+    /// The number is bound to one run, but the export holds several runs that differ only by seed.
+    SingleSeed,
 }
 
 pub use pipeline_core::Severity;
@@ -38,7 +40,7 @@ impl Rule {
             Self::StaleNumber | Self::UnknownKey | Self::StaleFigure | Self::MissingFigure => {
                 Severity::Error
             }
-            Self::Unverifiable | Self::UnlockedFigure => Severity::Warning,
+            Self::Unverifiable | Self::UnlockedFigure | Self::SingleSeed => Severity::Warning,
         }
     }
 
@@ -52,6 +54,7 @@ impl Rule {
             }
             Self::MissingFigure => "Create the figure or fix its path in paperlock.toml.",
             Self::UnlockedFigure => "Run `paperlock lock` to record the figure and its results.",
+            Self::SingleSeed => "Bind to an aggregate (mean over seeds) instead of one run.",
         }
     }
 
@@ -67,6 +70,7 @@ impl Rule {
             Self::StaleFigure => "stale-figure",
             Self::MissingFigure => "missing-figure",
             Self::UnlockedFigure => "unlocked-figure",
+            Self::SingleSeed => "single-seed",
         }
     }
 }
@@ -192,12 +196,65 @@ enum Verdict {
     NoKey,
 }
 
+/// True when `path` is `runs.N...` and another run in the export has the same name, or the
+/// same params apart from seeds. Then the number may be one run picked out of several seeds.
+fn is_one_of_several_seeds(data: &Value, path: &str) -> bool {
+    let mut parts = path.split('.');
+    let (Some("runs"), Some(idx)) = (parts.next(), parts.next()) else {
+        return false;
+    };
+    let (Ok(i), Some(runs)) = (
+        idx.parse::<usize>(),
+        data.get("runs").and_then(Value::as_array),
+    ) else {
+        return false;
+    };
+    let Some(me) = runs.get(i) else { return false };
+    let name = me.get("name").and_then(Value::as_str).unwrap_or("");
+    let params = without_seeds(me);
+    runs.iter().enumerate().any(|(j, other)| {
+        j != i
+            && ((!name.is_empty() && other.get("name").and_then(Value::as_str) == Some(name))
+                || (!params.is_empty() && without_seeds(other) == params))
+    })
+}
+
+fn without_seeds(run: &Value) -> Vec<(String, String)> {
+    let mut v: Vec<_> = run
+        .get("params")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| !k.to_ascii_lowercase().contains("seed"))
+        .map(|(k, v)| (k.clone(), v.to_string()))
+        .collect();
+    v.sort();
+    v
+}
+
 pub(crate) struct Results<'a> {
     config: &'a Config,
     files: HashMap<PathBuf, Result<Value, String>>,
 }
 
 impl Results<'_> {
+    /// A message when the mark is bound to one run out of several seeds.
+    fn seed_note(&mut self, mark: &Mark) -> Option<String> {
+        let b = self.config.binding(&mark.key)?;
+        let path = self.config.root.join(&b.source);
+        let data = self
+            .files
+            .entry(path.clone())
+            .or_insert_with(|| source::load(&path));
+        let data = data.as_ref().ok()?;
+        is_one_of_several_seeds(data, &b.path).then(|| {
+            format!(
+                "\\pl{{{}}} is bound to one run ({}) but the results hold other runs that differ only by seed. Bind to a mean over seeds, or the number may be best-of-N.",
+                mark.key, b.path
+            )
+        })
+    }
+
     fn judge(&mut self, mark: &Mark) -> Verdict {
         let Some(b) = self.config.binding(&mark.key) else {
             return Verdict::NoKey;
@@ -235,6 +292,21 @@ pub fn check_files(config: &Config, files: &[PathBuf]) -> Result<Vec<Finding>, S
     for file in files {
         let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         for mark in scan::marks(&text) {
+            if let Some(message) = results.seed_note(&mark) {
+                out.push(Finding {
+                    tool: "paperlock",
+                    file: file.clone(),
+                    line: mark.line,
+                    severity: Rule::SingleSeed.severity(),
+                    fix_hint: Rule::SingleSeed.fix_hint(),
+                    docs_url: Rule::SingleSeed.docs_url(),
+                    rule: Rule::SingleSeed,
+                    key: mark.key.clone(),
+                    found: mark.value.clone(),
+                    expected: None,
+                    message,
+                });
+            }
             let (rule, expected, message) = match results.judge(&mark) {
                 Verdict::Ok => continue,
                 Verdict::Stale { expected } => (
