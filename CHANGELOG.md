@@ -4,6 +4,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Added
+
+- New warning `single-seed`: a number bound to one run (`runs.N...`) while the export holds other runs with the same name or the same params apart from the seed. Closes #47.
+
 ## 0.4.0 - 2026-12-15
 
 ### Changed
