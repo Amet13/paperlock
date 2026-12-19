@@ -69,6 +69,7 @@ column of the second data row.
 | `stale-figure` | The results a `[[figure]]` was drawn from changed after `paperlock lock` recorded it. |
 | `missing-figure` | A `[[figure]]` file does not exist. |
 | `unlocked-figure` | A `[[figure]]` has no record in `paperlock.lock`, or the figure changed since. |
+| `single-seed` | A number is bound to `runs.N...` and the export holds other runs with the same name, or the same params apart from `seed`. It may be best-of-N: bind to a mean instead. Warning. |
 
 **Figures**: list each figure with the results file it was drawn from, then record it:
 

@@ -306,3 +306,36 @@ fn import_turns_an_mlflow_csv_into_bindable_results() {
         String::from_utf8_lossy(&c.stdout)
     );
 }
+
+const SEED_RUNS: &str = r#"{"runs":[
+{"id":"a","name":"base","metrics":{"acc":0.91},"params":{"lr":0.1,"seed":1}},
+{"id":"b","name":"base","metrics":{"acc":0.88},"params":{"lr":0.1,"seed":2}},
+{"id":"c","name":"base","metrics":{"acc":0.89},"params":{"lr":0.1,"seed":3}}],
+"mean":{"acc":0.8933}}"#;
+
+#[test]
+fn single_run_binding_over_several_seeds_warns_once() {
+    let toml =
+        "[[bind]]\nkey='acc'\nsource='r.json'\npath='runs.0.metrics.acc'\nformat='percent:1'\n";
+    let d = project("We get \\pl{acc}{91.0}\\%.\n", toml, SEED_RUNS);
+    let out = paperlock(d.path(), &["check", "main.tex", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let list = v.as_array().or_else(|| v["findings"].as_array()).unwrap();
+    assert_eq!(list.len(), 1, "{v}");
+    assert_eq!(list[0]["rule"], "single-seed");
+    assert_eq!(list[0]["severity"], "warning");
+    assert_finding_v1(&list[0]);
+}
+
+#[test]
+fn aggregate_binding_has_no_seed_finding() {
+    let toml = "[[bind]]\nkey='acc'\nsource='r.json'\npath='mean.acc'\nformat='percent:1'\n";
+    let d = project("We get \\pl{acc}{89.3}\\%.\n", toml, SEED_RUNS);
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
