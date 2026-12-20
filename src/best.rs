@@ -220,18 +220,24 @@ mod tests {
 
     #[test]
     fn winner_stays() {
-        assert!(run(TABLE, &[("a", 0.95), ("b", 0.9), ("c", 0.8)]).is_empty());
+        assert_eq!(
+            run(TABLE, &[("a", 0.95), ("b", 0.9), ("c", 0.8)]),
+            [] as [&str; 0]
+        );
     }
 
     #[test]
     fn lower_is_better_is_read_from_the_paper() {
         let t = TABLE.replace("91.2", "70.0");
         assert_eq!(run(&t, &[("a", 0.7), ("b", 0.6), ("c", 0.8)]), ["a"]);
-        assert!(run(&t, &[("a", 0.5), ("b", 0.6), ("c", 0.8)]).is_empty());
+        assert_eq!(
+            run(&t, &[("a", 0.5), ("b", 0.6), ("c", 0.8)]),
+            [] as [&str; 0]
+        );
     }
 
     #[test]
     fn unbound_cells_are_not_judged() {
-        assert!(run(TABLE, &[("a", 0.85), ("b", 0.9)]).is_empty());
+        assert_eq!(run(TABLE, &[("a", 0.85), ("b", 0.9)]), [] as [&str; 0]);
     }
 }
