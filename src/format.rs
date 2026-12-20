@@ -54,7 +54,7 @@ impl Format {
     }
 }
 
-fn number(value: &Value) -> Result<f64, String> {
+pub fn number(value: &Value) -> Result<f64, String> {
     match value {
         Value::Number(n) => n
             .as_f64()

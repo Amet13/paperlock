@@ -70,6 +70,7 @@ column of the second data row.
 | `missing-figure` | A `[[figure]]` file does not exist. |
 | `unlocked-figure` | A `[[figure]]` has no record in `paperlock.lock`, or the figure changed since. |
 | `single-seed` | A number is bound to `runs.N...` and the export holds other runs with the same name, or the same params apart from `seed`. It may be best-of-N: bind to a mean instead. Warning. |
+| `stale-best` | A bold cell in a `tabular` of `\pl` marks is no longer the best of its column (higher or lower is read from the numbers written in the paper). Warning. |
 
 **Figures**: list each figure with the results file it was drawn from, then record it:
 
