@@ -32,6 +32,8 @@ struct RawBind {
     path: String,
     #[serde(default)]
     format: Option<String>,
+    #[serde(default)]
+    stat: Option<String>,
 }
 
 /// One number the paper takes from a results file.
@@ -43,6 +45,8 @@ pub struct Binding {
     /// Dotted path inside the file, for example `test.accuracy` or `2.acc`.
     pub path: String,
     pub format: Format,
+    /// `mean_std`: `path` names a column and the paper shows `mean ± std` over its rows.
+    pub mean_std: bool,
 }
 
 /// A figure produced from a results file: paperlock records both and notices when the run changes.
@@ -111,11 +115,21 @@ impl Config {
                 None => Format::Raw,
                 Some(f) => Format::parse(f)?,
             };
+            let mean_std = match b.stat.as_deref() {
+                None => false,
+                Some("mean_std") => true,
+                Some(s) => {
+                    return Err(format!(
+                        "paperlock.toml: stat {s:?} is not known. Use \"mean_std\" or remove it."
+                    ));
+                }
+            };
             bindings.push(Binding {
                 key: b.key,
                 source,
                 path: b.path,
                 format,
+                mean_std,
             });
         }
         let mut figures: Vec<Figure> = Vec::new();

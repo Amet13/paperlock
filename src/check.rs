@@ -186,10 +186,11 @@ fn walk(dir: &Path, seen: &mut BTreeSet<PathBuf>, order: &mut Vec<PathBuf>) -> R
     Ok(())
 }
 
-/// Ignores what LaTeX typesets the same: spaces, `$`, `\%`, `\,`.
+/// Ignores what LaTeX typesets the same: spaces, `$`, `\%`, `\,`; `\pm` equals `±`.
 fn normalize(s: &str) -> String {
     s.replace("\\%", "")
         .replace("\\,", "")
+        .replace("\\pm", "±")
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '$' && *c != '%')
         .collect()
@@ -282,17 +283,16 @@ impl Results<'_> {
             .files
             .entry(path.clone())
             .or_insert_with(|| source::load(&path));
-        let rendered = data
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|v| {
-                source::lookup(v, &b.path).map_err(|e| format!("{}: {e}", b.source.display()))
-            })
-            .and_then(|v| {
-                b.format
-                    .render(v)
-                    .map_err(|e| format!("{} at {:?}: {e}", b.source.display(), b.path))
-            });
+        let rendered = data.as_ref().map_err(Clone::clone).and_then(|v| {
+            let at = |e: String| format!("{} at {:?}: {e}", b.source.display(), b.path);
+            if b.mean_std {
+                let col = source::column(v, &b.path).map_err(at)?;
+                return crate::format::render_mean_std(b.format, &col).map_err(at);
+            }
+            let v =
+                source::lookup(v, &b.path).map_err(|e| format!("{}: {e}", b.source.display()))?;
+            b.format.render(v).map_err(at)
+        });
         match rendered {
             Err(why) => Verdict::Unknown(why),
             Ok(expected) if normalize(&expected) == normalize(&mark.value) => Verdict::Ok,

@@ -359,3 +359,53 @@ fn bold_cell_that_stopped_winning_is_reported() {
     assert_eq!(f["severity"], "warning");
     assert_finding_v1(f);
 }
+
+#[test]
+fn mean_std_bind_checks_and_fixes_both_numbers() {
+    let d = project(
+        "\\pl{s}{90.0 $\\pm$ 1.0}\\%\n",
+        "[[bind]]\nkey='s'\nsource='r.csv'\npath='acc'\nformat='percent:1'\nstat='mean_std'\n",
+        "",
+    );
+    std::fs::write(
+        d.path().join("r.csv"),
+        "seed,acc\n1,0.910\n2,0.915\n3,0.911\n",
+    )
+    .unwrap();
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("stale-number") && text.contains("91.2 ± 0.3"),
+        "{text}"
+    );
+    assert_eq!(
+        paperlock(d.path(), &["fix", "main.tex"]).status.code(),
+        Some(0)
+    );
+    let fixed = std::fs::read_to_string(d.path().join("main.tex")).unwrap();
+    assert_eq!(fixed, "\\pl{s}{91.2 ± 0.3}\\%\n");
+    assert_eq!(
+        paperlock(d.path(), &["check", "main.tex"]).status.code(),
+        Some(0)
+    );
+    // `\pm` in the paper is still fine.
+    std::fs::write(d.path().join("main.tex"), "\\pl{s}{91.2 \\pm 0.3}\n").unwrap();
+    assert_eq!(
+        paperlock(d.path(), &["check", "main.tex"]).status.code(),
+        Some(0)
+    );
+}
+
+#[test]
+fn unknown_stat_is_a_config_error() {
+    let d = project(
+        "\\pl{s}{1}\n",
+        "[[bind]]\nkey='s'\nsource='r.csv'\npath='acc'\nstat='median'\n",
+        "{}",
+    );
+    assert_eq!(
+        paperlock(d.path(), &["check", "main.tex"]).status.code(),
+        Some(2)
+    );
+}

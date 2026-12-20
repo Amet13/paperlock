@@ -54,6 +54,20 @@ impl Format {
     }
 }
 
+/// Prints `mean ± std` (sample standard deviation) of `values`, both in this format.
+pub fn render_mean_std(format: Format, values: &[Value]) -> Result<String, String> {
+    if values.len() < 2 {
+        return Err("mean_std needs at least 2 values".into());
+    }
+    let xs = values.iter().map(number).collect::<Result<Vec<_>, _>>()?;
+    #[allow(clippy::cast_precision_loss)]
+    let n = xs.len() as f64;
+    let mean = xs.iter().sum::<f64>() / n;
+    let var = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0);
+    let part = |x: f64| format.render(&Value::from(x));
+    Ok(format!("{} ± {}", part(mean)?, part(var.sqrt())?))
+}
+
 pub fn number(value: &Value) -> Result<f64, String> {
     match value {
         Value::Number(n) => n
@@ -81,5 +95,16 @@ mod tests {
         assert!(Format::Fixed(1).render(&json!("n/a")).is_err());
         assert!(Format::parse("percent:99").is_err());
         assert!(Format::parse("bogus").is_err());
+    }
+
+    #[test]
+    fn mean_std() {
+        let v = [json!(0.90), json!("0.92"), json!(0.94)];
+        assert_eq!(
+            render_mean_std(Format::Percent(1), &v).unwrap(),
+            "92.0 ± 2.0"
+        );
+        assert!(render_mean_std(Format::Raw, &v[..1]).is_err());
+        assert!(render_mean_std(Format::Raw, &[json!(1), json!("x")]).is_err());
     }
 }

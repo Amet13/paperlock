@@ -69,6 +69,26 @@ pub fn lookup<'a>(root: &'a Value, path: &str) -> Result<&'a Value, String> {
     Ok(cur)
 }
 
+/// The values of a column: a path to an array, then a key read from every element,
+/// for example `acc` on a CSV file or `runs.acc` in JSON.
+pub fn column(root: &Value, path: &str) -> Result<Vec<Value>, String> {
+    let segs: Vec<&str> = path.split('.').collect();
+    let mut cur = root;
+    for (n, seg) in segs.iter().enumerate() {
+        match cur {
+            Value::Array(a) if seg.parse::<usize>().is_err() => {
+                let rest = segs[n..].join(".");
+                return a.iter().map(|e| lookup(e, &rest).cloned()).collect();
+            }
+            _ => cur = lookup(cur, seg)?,
+        }
+    }
+    match cur {
+        Value::Array(a) => Ok(a.clone()),
+        _ => Err(format!("{path:?} is not a column of values")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +101,16 @@ mod tests {
         assert_eq!(lookup(&v, "runs.0.loss").unwrap(), &json!(1.0));
         assert!(lookup(&v, "runs.1.loss").is_err());
         assert!(lookup(&v, "test.acc.x").is_err());
+    }
+
+    #[test]
+    fn columns() {
+        let v = parse_csv(b"seed,acc\n1,0.9\n2,0.8\n").unwrap();
+        assert_eq!(column(&v, "acc").unwrap(), vec![json!("0.9"), json!("0.8")]);
+        let j = json!({"runs": [{"acc": 1}, {"acc": 2}], "list": [3, 4]});
+        assert_eq!(column(&j, "runs.acc").unwrap(), vec![json!(1), json!(2)]);
+        assert_eq!(column(&j, "list").unwrap(), vec![json!(3), json!(4)]);
+        assert!(column(&j, "runs.nope").is_err());
     }
 
     #[test]
