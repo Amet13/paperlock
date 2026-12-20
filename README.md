@@ -58,6 +58,10 @@ give it a folder. A complete example is in [`examples/paper`](examples/paper).
 decimals; write `\%` in the paper yourself, `fix` keeps it). Spaces, `$` and `\%` are ignored
 when comparing.
 
+**Seeds**: `stat = "mean_std"` makes `path` a column (`acc` in a CSV, `runs.acc` in JSON) and the
+paper shows `mean ± std` (sample std) of its rows, both in `format`. `fix` writes `91.2 ± 0.3`;
+`\pm` and `±` count as equal.
+
 **CSV**: each data row is an object keyed by the header, so `path = "1.acc"` is the `acc`
 column of the second data row.
 

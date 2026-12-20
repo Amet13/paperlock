@@ -16,3 +16,10 @@ key = "baseline"
 source = "results/baselines.csv"
 path = "1.acc"
 format = "percent:1"
+
+[[bind]]
+key = "seeds"
+source = "results/seeds.csv"
+path = "acc"                 # a column: mean ± std over its rows
+format = "percent:1"
+stat = "mean_std"
