@@ -339,3 +339,23 @@ fn aggregate_binding_has_no_seed_finding() {
         String::from_utf8_lossy(&out.stdout)
     );
 }
+
+#[test]
+fn bold_cell_that_stopped_winning_is_reported() {
+    let tex = "\\begin{tabular}{lc}\nA & \\textbf{\\pl{a}{91.2}} \\\\\nB & \\pl{b}{88.0}\n\\end{tabular}\n";
+    let toml = "[[bind]]\nkey='a'\nsource='r.json'\npath='a'\nformat='fixed:1'\n[[bind]]\nkey='b'\nsource='r.json'\npath='b'\nformat='fixed:1'\n";
+    let d = project(tex, toml, r#"{"a": 91.2, "b": 88.0}"#);
+    assert_eq!(
+        paperlock(d.path(), &["check", "main.tex"]).status.code(),
+        Some(0)
+    );
+    fs::write(d.path().join("r.json"), r#"{"a": 91.2, "b": 92.0}"#).unwrap();
+    let out = paperlock(d.path(), &["check", "main.tex", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let list = v.as_array().or_else(|| v["findings"].as_array()).unwrap();
+    let rules: Vec<_> = list.iter().map(|f| f["rule"].as_str().unwrap()).collect();
+    assert!(rules.contains(&"stale-best"), "{v}");
+    let f = list.iter().find(|f| f["rule"] == "stale-best").unwrap();
+    assert_eq!(f["severity"], "warning");
+    assert_finding_v1(f);
+}

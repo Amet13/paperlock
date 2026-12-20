@@ -5,6 +5,7 @@
 //! it) and how to print it. `check` reports every number that differs; `fix` rewrites them.
 //! No network, no model: the verdict is a string comparison against the file.
 
+pub mod best;
 pub mod check;
 pub mod config;
 pub mod figure;

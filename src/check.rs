@@ -30,6 +30,8 @@ pub enum Rule {
     UnlockedFigure,
     /// The number is bound to one run, but the export holds several runs that differ only by seed.
     SingleSeed,
+    /// A bold table cell is no longer the best of its column.
+    StaleBest,
 }
 
 pub use pipeline_core::Severity;
@@ -40,7 +42,9 @@ impl Rule {
             Self::StaleNumber | Self::UnknownKey | Self::StaleFigure | Self::MissingFigure => {
                 Severity::Error
             }
-            Self::Unverifiable | Self::UnlockedFigure | Self::SingleSeed => Severity::Warning,
+            Self::Unverifiable | Self::UnlockedFigure | Self::SingleSeed | Self::StaleBest => {
+                Severity::Warning
+            }
         }
     }
 
@@ -55,6 +59,7 @@ impl Rule {
             Self::MissingFigure => "Create the figure or fix its path in paperlock.toml.",
             Self::UnlockedFigure => "Run `paperlock lock` to record the figure and its results.",
             Self::SingleSeed => "Bind to an aggregate (mean over seeds) instead of one run.",
+            Self::StaleBest => "Bold the new best cell of the column instead.",
         }
     }
 
@@ -71,6 +76,7 @@ impl Rule {
             Self::MissingFigure => "missing-figure",
             Self::UnlockedFigure => "unlocked-figure",
             Self::SingleSeed => "single-seed",
+            Self::StaleBest => "stale-best",
         }
     }
 }
@@ -255,6 +261,18 @@ impl Results<'_> {
         })
     }
 
+    /// The number a bound key has in the results, if it can be read as one.
+    fn number(&mut self, key: &str) -> Option<f64> {
+        let b = self.config.binding(key)?;
+        let path = self.config.root.join(&b.source);
+        let data = self
+            .files
+            .entry(path.clone())
+            .or_insert_with(|| source::load(&path));
+        let v = source::lookup(data.as_ref().ok()?, &b.path).ok()?;
+        crate::format::number(v).ok()
+    }
+
     fn judge(&mut self, mark: &Mark) -> Verdict {
         let Some(b) = self.config.binding(&mark.key) else {
             return Verdict::NoKey;
@@ -291,7 +309,24 @@ pub fn check_files(config: &Config, files: &[PathBuf]) -> Result<Vec<Finding>, S
     let mut out = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        for mark in scan::marks(&text) {
+        let marks = scan::marks(&text);
+        for s in crate::best::stale_best(&text, &marks, |k| results.number(k)) {
+            let mark = &marks[s.mark];
+            out.push(Finding {
+                tool: "paperlock",
+                file: file.clone(),
+                line: mark.line,
+                severity: Rule::StaleBest.severity(),
+                fix_hint: Rule::StaleBest.fix_hint(),
+                docs_url: Rule::StaleBest.docs_url(),
+                rule: Rule::StaleBest,
+                key: mark.key.clone(),
+                found: mark.value.clone(),
+                expected: None,
+                message: s.message,
+            });
+        }
+        for mark in marks {
             if let Some(message) = results.seed_note(&mark) {
                 out.push(Finding {
                     tool: "paperlock",
