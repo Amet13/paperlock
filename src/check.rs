@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::config::Config;
-use crate::scan::{self, Mark};
+use crate::scan::{self, Include, Mark};
 use crate::source;
 
 /// Most files followed from one main file.
@@ -32,6 +32,8 @@ pub enum Rule {
     SingleSeed,
     /// A bold table cell is no longer the best of its column.
     StaleBest,
+    /// An `\input` file could not be found, so its numbers were not checked.
+    UnreadFile,
 }
 
 pub use pipeline_core::Severity;
@@ -42,9 +44,11 @@ impl Rule {
             Self::StaleNumber | Self::UnknownKey | Self::StaleFigure | Self::MissingFigure => {
                 Severity::Error
             }
-            Self::Unverifiable | Self::UnlockedFigure | Self::SingleSeed | Self::StaleBest => {
-                Severity::Warning
-            }
+            Self::Unverifiable
+            | Self::UnlockedFigure
+            | Self::SingleSeed
+            | Self::StaleBest
+            | Self::UnreadFile => Severity::Warning,
         }
     }
 
@@ -60,6 +64,9 @@ impl Rule {
             Self::UnlockedFigure => "Run `paperlock lock` to record the figure and its results.",
             Self::SingleSeed => "Bind to an aggregate (mean over seeds) instead of one run.",
             Self::StaleBest => "Bold the new best cell of the column instead.",
+            Self::UnreadFile => {
+                "Fix the path, or move paperlock.toml to a folder that holds both files."
+            }
         }
     }
 
@@ -77,6 +84,7 @@ impl Rule {
             Self::UnlockedFigure => "unlocked-figure",
             Self::SingleSeed => "single-seed",
             Self::StaleBest => "stale-best",
+            Self::UnreadFile => "unread-file",
         }
     }
 }
@@ -100,19 +108,51 @@ pub struct Finding {
     pub message: String,
 }
 
-/// The files to scan: a file and everything it `\input`s, or every `.tex` file in a folder.
-pub fn collect_files(inputs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+/// The files to scan, and the includes that could not be followed.
+#[derive(Debug, Default)]
+pub struct Files {
+    pub read: Vec<PathBuf>,
+    unread: Vec<(PathBuf, Include)>,
+}
+
+impl Files {
+    /// One `unread-file` finding for each include that was not followed.
+    pub fn unread(&self) -> impl Iterator<Item = Finding> {
+        self.unread.iter().map(|(file, include)| {
+            let rule = Rule::UnreadFile;
+            let name = match &include.dir {
+                Some(dir) => format!("{}/{}", dir.trim_end_matches('/'), include.name),
+                None => include.name.clone(),
+            };
+            Finding {
+                tool: "paperlock",
+                file: file.clone(),
+                line: include.line,
+                rule,
+                severity: rule.severity(),
+                fix_hint: rule.fix_hint(),
+                docs_url: rule.docs_url(),
+                key: String::new(),
+                message: format!(
+                    "{name} was not found in the project, so the numbers in it were not checked."
+                ),
+                found: name,
+                expected: None,
+            }
+        })
+    }
+}
+
+/// The files to scan: a file and everything it includes, or every `.tex` file in a folder.
+/// `project` is the folder of `paperlock.toml`; includes stay inside it.
+pub fn collect_files(project: &Path, inputs: &[PathBuf]) -> Result<Files, String> {
     let mut seen = BTreeSet::new();
-    let mut order = Vec::new();
+    let mut files = Files::default();
     for input in inputs {
         if input.is_dir() {
-            walk(input, &mut seen, &mut order)?;
+            walk(input, &mut seen, &mut files.read)?;
         } else if input.is_file() {
-            let root = input
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new(""));
-            follow(input, root, &mut seen, &mut order)?;
+            follow(input, project, parent(input), &mut seen, &mut files)?;
         } else {
             return Err(format!(
                 "{} does not exist. Give a .tex file or a folder.",
@@ -120,7 +160,11 @@ pub fn collect_files(inputs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
             ));
         }
     }
-    Ok(order)
+    Ok(files)
+}
+
+fn parent(file: &Path) -> &Path {
+    file.parent().unwrap_or(Path::new(""))
 }
 
 fn push(
@@ -145,17 +189,22 @@ fn push(
 
 fn follow(
     file: &Path,
+    project: &Path,
     root: &Path,
     seen: &mut BTreeSet<PathBuf>,
-    order: &mut Vec<PathBuf>,
+    files: &mut Files,
 ) -> Result<(), String> {
-    if !push(file, seen, order)? {
+    if !push(file, seen, &mut files.read)? {
         return Ok(());
     }
     let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    for name in scan::includes(&text) {
-        if let Some(p) = scan::resolve_include(root, &name) {
-            follow(&p, root, seen, order)?;
+    for include in scan::includes(&text) {
+        match scan::resolve_include(project, root, parent(file), &include) {
+            Some(p) => follow(&p, project, root, seen, files)?,
+            None if scan::may_hold_marks(&include) => {
+                files.unread.push((file.to_path_buf(), include));
+            }
+            None => {}
         }
     }
     Ok(())
@@ -186,14 +235,66 @@ fn walk(dir: &Path, seen: &mut BTreeSet<PathBuf>, order: &mut Vec<PathBuf>) -> R
     Ok(())
 }
 
-/// Ignores what LaTeX typesets the same: spaces, `$`, `\%`, `\,`; `\pm` equals `±`.
+/// Ignores what does not change the number a reader sees: spaces, `$`, `\%`, `\,`, braces and
+/// font commands such as `\textbf`. `\pm` equals `±` and `−` (U+2212) equals `-`.
 fn normalize(s: &str) -> String {
-    s.replace("\\%", "")
+    const FONTS: [&str; 10] = [
+        "\\textbf{",
+        "\\mathbf{",
+        "\\boldsymbol{",
+        "\\bm{",
+        "\\underline{",
+        "\\emph{",
+        "\\textit{",
+        "\\mathrm{",
+        "\\num{",
+        "\\bfseries",
+    ];
+    let mut s = s
+        .replace("\\%", "")
         .replace("\\,", "")
         .replace("\\pm", "±")
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '$' && *c != '%')
+        .replace('−', "-");
+    for font in FONTS {
+        s = s.replace(font, "");
+    }
+    s.chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '$' | '%' | '{' | '}'))
         .collect()
+}
+
+/// `value` with its number (or the two of `mean ± std`) replaced and everything around it, such
+/// as `\textbf{..}` or `\%`, kept. When it is not clear what to replace, `expected` and the
+/// trailing percent sign.
+fn rewrite(value: &str, expected: &str) -> String {
+    let new: Vec<&str> = expected.split(" ± ").collect();
+    let mut old = Vec::new();
+    let mut start = None;
+    for (i, c) in value.char_indices().chain([(value.len(), ' ')]) {
+        let part = c.is_ascii_digit() || c == '.' || (start.is_none() && matches!(c, '-' | '−'));
+        match (part, start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                old.push(s..i);
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    let mut out = value.to_string();
+    if old.len() == new.len() {
+        for (span, n) in old.into_iter().zip(new).rev() {
+            out.replace_range(span, n);
+        }
+        if normalize(&out) == normalize(expected) {
+            return out;
+        }
+    }
+    let percent = ["\\%", "%"]
+        .into_iter()
+        .find(|s| value.trim_end().ends_with(s))
+        .unwrap_or("");
+    format!("{expected}{percent}")
 }
 
 enum Verdict {
@@ -384,6 +485,16 @@ pub fn check_files(config: &Config, files: &[PathBuf]) -> Result<Vec<Finding>, S
     Ok(out)
 }
 
+/// How many `\pl` marks the files hold.
+pub fn count_marks(files: &[PathBuf]) -> Result<usize, String> {
+    let mut n = 0;
+    for file in files {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        n += scan::marks(&text).len();
+    }
+    Ok(n)
+}
+
 /// Rewrites every stale number in place. Returns how many were changed.
 pub fn fix_files(config: &Config, files: &[PathBuf]) -> Result<usize, String> {
     let mut results = Results {
@@ -397,12 +508,8 @@ pub fn fix_files(config: &Config, files: &[PathBuf]) -> Result<usize, String> {
         let mut edits = Vec::new();
         for mark in scan::marks(&text) {
             if let Verdict::Stale { expected } = results.judge(&mark) {
-                // Keep a trailing percent sign the author wrote.
-                let suffix = ["\\%", "%"]
-                    .into_iter()
-                    .find(|s| mark.value.trim_end().ends_with(s))
-                    .unwrap_or("");
-                edits.push((mark.value_span, format!("{expected}{suffix}")));
+                let new = rewrite(&mark.value, &expected);
+                edits.push((mark.value_span, new));
             }
         }
         if edits.is_empty() {
@@ -415,4 +522,31 @@ pub fn fix_files(config: &Config, files: &[PathBuf]) -> Result<usize, String> {
         std::fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))?;
     }
     Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrite_keeps_what_surrounds_the_number() {
+        for (value, expected, want) in [
+            ("90.5", "91.2", "91.2"),
+            ("\\textbf{90.5}", "91.2", "\\textbf{91.2}"),
+            ("$90.5$\\,\\%", "91.2", "$91.2$\\,\\%"),
+            ("$-0.5$", "-0.6", "$-0.6$"),
+            ("−0.5", "0.6", "0.6"),
+            ("$90.5 \\pm 0.4$", "91.2 ± 0.3", "$91.2 \\pm 0.3$"),
+            ("90.5\\%", "BERT", "BERT\\%"),
+            ("1e-5", "2e-05", "2e-05"),
+        ] {
+            assert_eq!(rewrite(value, expected), want, "{value}");
+        }
+    }
+
+    #[test]
+    fn fonts_and_the_minus_sign_do_not_make_a_number_stale() {
+        assert_eq!(normalize("\\textbf{−0.5}\\%"), normalize("-0.5"));
+        assert_ne!(normalize("\\textbf{0.5}"), normalize("-0.5"));
+    }
 }

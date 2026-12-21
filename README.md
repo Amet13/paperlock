@@ -46,7 +46,7 @@ CSV file. When it cannot read the result, it says "unverifiable" and why; it nev
    Updated 1 number(s).
    ```
 
-`check` follows `\input` and `\include` from the main file, or scans every `.tex` file when you
+`check` follows `\input`, `\include`, `\subfile` and `\import` from the main file, or scans every `.tex` file when you
 give it a folder. A complete example is in [`examples/paper`](examples/paper).
 
 ## Install
@@ -64,11 +64,11 @@ In CI, use the Action: `uses: Amet13/paperlock@v0.4.0` with `path` and `main` (s
 ## Reference
 
 **Formats**: `raw` (as in the file), `int`, `fixed:N` (N decimals), `percent:N` (times 100, N
-decimals; write `\%` in the paper yourself, `fix` keeps it). Spaces, `$` and `\%` are ignored
-when comparing.
+decimals; write `\%` in the paper yourself, `fix` keeps it). Spaces, `$`, `\%` and
+font commands such as `\textbf` are ignored when comparing, and `fix` keeps them.
 
 **Seeds**: `stat = "mean_std"` makes `path` a column (`acc` in a CSV, `runs.acc` in JSON) and the
-paper shows `mean ± std` (sample std) of its rows, both in `format`. `fix` writes `91.2 ± 0.3`;
+paper shows `mean ± std` (sample std) of its rows, both in `format`. `fix` updates both numbers;
 `\pm` and `±` count as equal.
 
 **CSV**: each data row is an object keyed by the header, so `path = "1.acc"` is the `acc`
@@ -83,6 +83,7 @@ column of the second data row.
 | `missing-figure` | A `[[figure]]` file does not exist. |
 | `unlocked-figure` | A `[[figure]]` has no record in `paperlock.lock`, or the figure changed since. |
 | `single-seed` | A number is bound to `runs.N...` and the export holds other runs with the same name, or the same params apart from `seed`. It may be best-of-N: bind to a mean instead. Warning. |
+| `unread-file` | An included file was not found inside the project (the folder of `paperlock.toml`), so its numbers were not checked. Warning. |
 | `stale-best` | A bold cell in a `tabular` of `\pl` marks is no longer the best of its column (higher or lower is read from the numbers written in the paper). Warning. |
 
 **Figures**: list each figure with the results file it was drawn from, then record it:
