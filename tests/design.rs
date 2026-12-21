@@ -4,9 +4,9 @@
 
 use std::fs;
 
-const VERSION: &str = "v5";
+const VERSION: &str = "v6";
 /// FNV-1a 64-bit hash of the file.
-const HASH: u64 = 0x3b18_363e_064a_5854;
+const HASH: u64 = 0xac5b_fad5_0907_619a;
 
 fn read(name: &str) -> String {
     fs::read_to_string(format!("{}/site/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()

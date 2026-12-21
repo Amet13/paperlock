@@ -4,6 +4,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Changed
+
+- New website design: the home page shows your source, what the tool says about it and the fix, in white and dark green.
+
 ### Fixed
 
 - `check` no longer says "Every number matches the results" about numbers it did not read. It now follows `\input name`, `\subfile`, `\import` and `../` paths inside the project, and finds marks with a space or line break between `\pl`, the key and the value, and marks after `\verb` on the same line. An included file it cannot find is the new warning `unread-file`, and a paper with no marks says "Nothing was checked".
