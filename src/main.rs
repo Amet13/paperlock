@@ -237,7 +237,7 @@ fn print_text(findings: &[Finding], marks: usize) {
     for f in findings {
         println!(
             "{}:{}  {}  {}",
-            f.file.display(),
+            paperlock::check::slashed(&f.file),
             f.line,
             f.rule.id(),
             f.message

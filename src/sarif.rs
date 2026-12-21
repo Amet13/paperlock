@@ -42,7 +42,7 @@ pub fn log(findings: &[Finding]) -> Value {
                 "locations": [{
                     "physicalLocation": {
                         "artifactLocation": {
-                            "uri": f.file.to_string_lossy().replace('\\', "/"),
+                            "uri": crate::check::slashed(&f.file),
                         },
                         "region": { "startLine": f.line },
                     }

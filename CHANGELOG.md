@@ -9,7 +9,7 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 - `check` no longer says "Every number matches the results" about numbers it did not read. It now follows `\input name`, `\subfile`, `\import` and `../` paths inside the project, and finds marks with a space or line break between `\pl`, the key and the value, and marks after `\verb` on the same line. An included file it cannot find is the new warning `unread-file`, and a paper with no marks says "Nothing was checked".
 - `fix` replaces only the number: `\pl{acc}{\textbf{90.5}}` keeps its `\textbf`. A bold number or a Unicode minus sign is no longer stale by itself.
 - Marks in a `comment` environment, in `\iffalse..\fi` or after `\end{document}` are not reported.
-- Marks inside `verbatim`, `lstlisting`, `minted` and `\verb`, and `\pl{#1}{..}` in a macro definition, are no longer reported. Findings in `\input` files show `sec/a.tex`, not `./sec/a.tex`. A path that does not exist now says so, not "No paperlock.toml found".
+- Marks inside `verbatim`, `lstlisting`, `minted` and `\verb`, and `\pl{#1}{..}` in a macro definition, are no longer reported. Findings in `\input` files show `sec/a.tex`, not `./sec/a.tex`, on Windows too. A path that does not exist now says so, not "No paperlock.toml found".
 
 ### Added
 
