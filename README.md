@@ -19,9 +19,6 @@ with the file and line, and can fix them for you.
 No model decides anything: it compares the text in your paper with the value in your JSON or
 CSV file. When it cannot read the result, it says "unverifiable" and why; it never says "fine".
 
-> **Status:** first working slice. JSON and CSV results, `check`, `fix`. Weights & Biases
-> exports, tables and figures come next (see [docs/pipeline.md](docs/pipeline.md)).
-
 ## In one minute
 
 1. Wrap each number that comes from an experiment. Put `paperlock sty` in your preamble.
@@ -51,6 +48,18 @@ CSV file. When it cannot read the result, it says "unverifiable" and why; it nev
 
 `check` follows `\input` and `\include` from the main file, or scans every `.tex` file when you
 give it a folder. A complete example is in [`examples/paper`](examples/paper).
+
+## Install
+
+```bash
+curl -fsSL https://github.com/Amet13/paperlock/releases/latest/download/install.sh | sh
+```
+
+On Windows: `irm https://github.com/Amet13/paperlock/releases/latest/download/install.ps1 | iex`.
+Each release has SHA-256 checksums. To build from source instead:
+`cargo install --git https://github.com/Amet13/paperlock`.
+
+In CI, use the Action: `uses: Amet13/paperlock@v0.4.0` with `path` and `main` (see [`action.yml`](action.yml)).
 
 ## Reference
 
@@ -108,22 +117,11 @@ to `check` for machine-readable findings.
 Sources must sit inside the project folder (no absolute paths, no `..`), are limited to 64 MB,
 and are never fetched from the network.
 
-## Install
-
-```bash
-cargo install --git https://github.com/Amet13/paperlock
-```
-
-Release binaries and a GitHub Action will follow.
-
 ## The paper pipeline
 
-paperlock is one of three tools that cover a paper from experiment to camera-ready: paperlock
-checks that the numbers in the paper match your results, overfull checks the build and the
-venue's rules before you submit (and packs the final source for the venue and arXiv with
-`overfull pack`), proofback handles the reviews. Each works alone and they share one contract
-(exit codes, `file:line  rule-id  message`, `--json`).
-See [the pipeline](https://github.com/Amet13/paperlock/blob/main/docs/pipeline.md).
+Three tools take a paper from experiment to camera-ready: paperlock (numbers match results),
+overfull (build and venue rules before you submit) and proofback (reviews). Each works alone;
+they share one output contract. See [the pipeline](docs/pipeline.md).
 
 ## License
 

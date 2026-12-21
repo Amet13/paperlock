@@ -41,9 +41,3 @@ overfull check paper/main.tex         # builds, references, venue rules
 proofback import reviews.pdf          # after the reviews arrive
 overfull pack paper/main.tex -o out/  # flat, clean bundle for the venue and arXiv
 ```
-
-## Status
-
-The three tools are released on one version line (0.3.x).
-
-Product strategy, roadmap and success metrics: [strategy](https://github.com/Amet13/paperlock/blob/main/docs/strategy.md).
