@@ -13,7 +13,7 @@ is the "results into the paper" step of a three-tool pipeline (overfull, proofba
 - `src/check.rs` compares and fixes; `src/main.rs` is the CLI.
 - `examples/paper/` is a small project used by the tests.
 
-Rule ids (stable, documented in the README): `stale-number`, `unknown-key`, `unverifiable`.
+Rule ids are stable and documented in the README.
 
 ## Rules
 
@@ -24,7 +24,7 @@ Rule ids (stable, documented in the README): `stale-number`, `unknown-key`, `unv
 - Add or update tests for every behavior change. Never skip, ignore or loosen a test to get green.
 - Plain, short English in docs and messages. Errors say what to do next.
 - Note user-visible changes in `CHANGELOG.md` under `## Unreleased`.
-- Part of a four-tool pipeline ([docs/pipeline.md](docs/pipeline.md)): keep the shared
+- Part of a three-tool pipeline ([docs/pipeline.md](docs/pipeline.md)): keep the shared
   conventions there (exit codes, `file:line  rule-id  message`, `--json`).
 
 ## Before you commit and push

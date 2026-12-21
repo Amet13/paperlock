@@ -35,9 +35,11 @@ coding agent:
 
 ## One flow
 
+In the folder of the paper:
+
 ```bash
-paperlock check paper/main.tex        # numbers match results/*.json
-overfull check paper/main.tex         # builds, references, venue rules
+paperlock check main.tex              # numbers match the results files
+overfull build && overfull check      # builds, references, venue rules
 proofback import reviews.pdf          # after the reviews arrive
-overfull pack paper/main.tex -o out/  # flat, clean bundle for the venue and arXiv
+overfull pack --verify                # clean bundle for arXiv, test-built
 ```
