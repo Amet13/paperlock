@@ -384,7 +384,7 @@ fn mean_std_bind_checks_and_fixes_both_numbers() {
         Some(0)
     );
     let fixed = std::fs::read_to_string(d.path().join("main.tex")).unwrap();
-    assert_eq!(fixed, "\\pl{s}{91.2 ± 0.3}\\%\n");
+    assert_eq!(fixed, "\\pl{s}{91.2 $\\pm$ 0.3}\\%\n");
     assert_eq!(
         paperlock(d.path(), &["check", "main.tex"]).status.code(),
         Some(0)
@@ -469,4 +469,75 @@ fn diff_reads_a_git_ref() {
     assert!(text.contains("acc: 90.5 -> 91.2"), "{text}");
     let out = paperlock(d.path(), &["diff", "nope"]);
     assert_eq!(out.status.code(), Some(2));
+}
+
+/// `check` on a project whose only stale number is where `tex` reaches it.
+fn check_text(d: &tempdir::Dir) -> (Option<i32>, String) {
+    let out = paperlock(d.path(), &["check", "main.tex"]);
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+#[test]
+fn every_way_to_include_a_file_is_followed() {
+    for tex in [
+        "\\input{sec/a}",
+        "\\input sec/a",
+        "\\input{\"sec/a.tex\"}",
+        "\\include{sec/a}",
+        "\\subfile{sec/a}",
+        "\\import{sec/}{a}",
+        "\\subimport*{sec}{a}",
+    ] {
+        let d = project(tex, TOML, r#"{"acc": 0.9123}"#);
+        fs::create_dir(d.path().join("sec")).unwrap();
+        fs::write(d.path().join("sec/a.tex"), "\\pl{acc}{10.0}").unwrap();
+        let (code, text) = check_text(&d);
+        assert_eq!(code, Some(1), "{tex}: {text}");
+        assert!(text.contains("stale-number"), "{tex}: {text}");
+    }
+}
+
+#[test]
+fn an_include_that_is_not_found_is_reported_not_passed() {
+    let d = project(
+        "\\pl{acc}{91.2}\n\\input{../outside}\n\\input{glyphtounicode}\n\\input{main.bbl}",
+        TOML,
+        r#"{"acc": 0.9123}"#,
+    );
+    let (code, text) = check_text(&d);
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(text.matches("unread-file").count(), 1, "{text}");
+    assert!(
+        text.contains("main.tex:2  unread-file  ../outside"),
+        "{text}"
+    );
+    assert!(!text.contains("Every number"), "{text}");
+}
+
+#[test]
+fn a_paper_without_marks_is_not_called_correct() {
+    let d = project("We get 91.2\\%.", TOML, r#"{"acc": 0.9123}"#);
+    let (code, text) = check_text(&d);
+    assert_eq!(code, Some(0));
+    assert!(text.starts_with("Nothing was checked"), "{text}");
+}
+
+#[test]
+fn fix_keeps_the_formatting_around_a_number() {
+    let d = project(
+        "\\pl{acc}{\\textbf{10.0}} \\verb|x| \\pl{acc}{$10.0$\\,\\%}",
+        TOML,
+        r#"{"acc": 0.9123}"#,
+    );
+    assert_eq!(
+        paperlock(d.path(), &["fix", "main.tex"]).status.code(),
+        Some(0)
+    );
+    assert_eq!(
+        fs::read_to_string(d.path().join("main.tex")).unwrap(),
+        "\\pl{acc}{\\textbf{91.2}} \\verb|x| \\pl{acc}{$91.2$\\,\\%}"
+    );
 }

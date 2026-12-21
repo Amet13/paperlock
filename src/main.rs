@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use paperlock::{Config, Finding, Severity, check::collect_files, check_files, fix_files};
+use paperlock::{Config, Finding, Severity, check, check_files, fix_files};
 
 /// Keep the numbers in your LaTeX paper in step with your experiment results.
 #[derive(Parser)]
@@ -86,7 +86,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn setup(paths: Vec<PathBuf>) -> Result<(Config, Vec<PathBuf>), String> {
+fn setup(paths: Vec<PathBuf>) -> Result<(Config, check::Files), String> {
     let paths = if paths.is_empty() {
         vec![PathBuf::from(".")]
     } else {
@@ -103,8 +103,14 @@ fn setup(paths: Vec<PathBuf>) -> Result<(Config, Vec<PathBuf>), String> {
     } else {
         dir
     };
-    let files = collect_files(&paths)?;
+    if let Some(missing) = paths.iter().find(|p| !p.exists()) {
+        return Err(format!(
+            "{} does not exist. Give a .tex file or a folder.",
+            missing.display()
+        ));
+    }
     let config = Config::discover(&dir)?;
+    let files = check::collect_files(&config.root, &paths)?;
     Ok((config, files))
 }
 
@@ -117,7 +123,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Cmd::Lock { path } => {
             let dir = path.unwrap_or_else(|| PathBuf::from("."));
             let config = Config::discover(&dir)?;
-            let files = collect_files(std::slice::from_ref(&config.root))?;
+            let files =
+                check::collect_files(&config.root, std::slice::from_ref(&config.root))?.read;
             let n = paperlock::figure::lock(&config, &files)?;
             println!(
                 "Recorded {n} figure(s) in {}.",
@@ -157,7 +164,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             fail_on,
         } => {
             let (config, files) = setup(paths)?;
-            let mut findings = check_files(&config, &files)?;
+            let mut findings = check_files(&config, &files.read)?;
+            findings.extend(files.unread());
+            let marks = check::count_marks(&files.read)?;
             findings.extend(paperlock::figure::check(&config)?);
             if let Some(p) = sarif {
                 let log = paperlock::sarif::log(&findings);
@@ -171,7 +180,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     serde_json::to_string_pretty(&findings).map_err(|e| e.to_string())?
                 );
             } else {
-                print_text(&findings);
+                print_text(&findings, marks);
             }
             let failing = match fail_on {
                 FailOn::Never => false,
@@ -186,10 +195,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         Cmd::Fix { paths } => {
             let (config, files) = setup(paths)?;
-            let n = fix_files(&config, &files)?;
+            let n = fix_files(&config, &files.read)?;
             println!("Updated {n} number(s).");
-            let left = check_files(&config, &files)?;
-            print_text(&left);
+            let mut left = check_files(&config, &files.read)?;
+            left.extend(files.unread());
+            print_text(&left, check::count_marks(&files.read)?);
             Ok(if left.is_empty() {
                 ExitCode::SUCCESS
             } else {
@@ -223,7 +233,7 @@ fn run_diff(
     })
 }
 
-fn print_text(findings: &[Finding]) {
+fn print_text(findings: &[Finding], marks: usize) {
     for f in findings {
         println!(
             "{}:{}  {}  {}",
@@ -233,7 +243,11 @@ fn print_text(findings: &[Finding]) {
             f.message
         );
     }
-    if findings.is_empty() {
-        println!("Every number matches the results.");
+    if marks == 0 {
+        println!(
+            "Nothing was checked: no \\pl{{key}}{{value}} marks found. Wrap a number in one; see the README."
+        );
+    } else if findings.is_empty() {
+        println!("Every number matches the results ({marks} checked).");
     }
 }
