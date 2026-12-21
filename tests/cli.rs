@@ -409,3 +409,64 @@ fn unknown_stat_is_a_config_error() {
         Some(2)
     );
 }
+
+#[test]
+fn diff_lists_numbers_changed_since_older_lock() {
+    let d = project("Acc \\pl{acc}{90.5}.\n", TOML, "{\"acc\": 0.905}");
+    assert_eq!(paperlock(d.path(), &["lock"]).status.code(), Some(0));
+    fs::copy(d.path().join("paperlock.lock"), d.path().join("old.lock")).unwrap();
+    fs::write(
+        d.path().join("main.tex"),
+        "Acc \\pl{acc}{91.2}. \\pl{f1}{80}.\n",
+    )
+    .unwrap();
+    assert_eq!(paperlock(d.path(), &["lock"]).status.code(), Some(0));
+
+    let out = paperlock(d.path(), &["diff", "old.lock"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("number  changed  acc: 90.5 -> 91.2"),
+        "{text}"
+    );
+    assert!(text.contains("number  added  f1: - -> 80"), "{text}");
+
+    let out = paperlock(
+        d.path(),
+        &["diff", "old.lock", "--fail-on-change", "--json"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v[0]["key"], "acc");
+
+    let out = paperlock(d.path(), &["diff", "paperlock.lock", "--fail-on-change"]);
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn diff_reads_a_git_ref() {
+    let d = project("Acc \\pl{acc}{90.5}.\n", TOML, "{\"acc\": 0.905}");
+    assert_eq!(paperlock(d.path(), &["lock"]).status.code(), Some(0));
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .current_dir(d.path())
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "v1"]);
+    git(&["tag", "v1"]);
+    fs::write(d.path().join("main.tex"), "Acc \\pl{acc}{91.2}.\n").unwrap();
+    assert_eq!(paperlock(d.path(), &["lock"]).status.code(), Some(0));
+    let out = paperlock(d.path(), &["diff", "v1"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("acc: 90.5 -> 91.2"), "{text}");
+    let out = paperlock(d.path(), &["diff", "nope"]);
+    assert_eq!(out.status.code(), Some(2));
+}

@@ -8,6 +8,7 @@
 pub mod best;
 pub mod check;
 pub mod config;
+pub mod diff;
 pub mod figure;
 pub mod format;
 pub mod import;
