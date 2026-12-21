@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::check::{Finding, Rule};
+use crate::check::{Finding, Rule, slashed};
 use crate::config::{Config, Figure};
 use crate::source;
 
@@ -35,10 +35,6 @@ pub struct Entry {
     pub source_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
-}
-
-fn key(file: &Path) -> String {
-    file.to_string_lossy().replace('\\', "/")
 }
 
 fn sha256(path: &Path) -> Result<String, String> {
@@ -100,7 +96,7 @@ pub fn lock(config: &Config, files: &[PathBuf]) -> Result<usize, String> {
         }
     }
     for fig in &config.figures {
-        lock.figure.insert(key(&fig.file), entry(config, fig)?);
+        lock.figure.insert(slashed(&fig.file), entry(config, fig)?);
     }
     let text = toml::to_string_pretty(&lock).map_err(|e| e.to_string())?;
     let body = format!("# Written by `paperlock lock`. Commit it; do not edit it by hand.\n{text}");
@@ -124,7 +120,7 @@ fn finding(
         fix_hint: rule.fix_hint(),
         docs_url: rule.docs_url(),
         rule,
-        key: key(&fig.file),
+        key: slashed(&fig.file),
         found,
         expected,
         message,
@@ -136,7 +132,7 @@ pub fn check(config: &Config) -> Result<Vec<Finding>, String> {
     let lock = read_lock(&config.root)?;
     let mut out = Vec::new();
     for fig in &config.figures {
-        let name = key(&fig.file);
+        let name = slashed(&fig.file);
         if !config.root.join(&fig.file).is_file() {
             out.push(finding(
                 fig,

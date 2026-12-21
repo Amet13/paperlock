@@ -89,10 +89,21 @@ impl Rule {
     }
 }
 
+/// A path as reports show it: with `/`, also on Windows.
+#[must_use]
+pub fn slashed(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn serialize_slashed<S: serde::Serializer>(path: &Path, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&slashed(path))
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Finding {
     /// Always `paperlock` (the shared finding format names the tool).
     pub tool: &'static str,
+    #[serde(serialize_with = "serialize_slashed")]
     pub file: PathBuf,
     pub line: usize,
     pub rule: Rule,
