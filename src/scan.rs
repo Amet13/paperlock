@@ -29,6 +29,10 @@ pub fn marks(text: &str) -> Vec<Mark> {
             let Some(value) = group(text, key.end + 1) else {
                 continue;
             };
+            // `\newcommand{\x}[1]{\pl{#1}{2}}` defines a mark; it is not one.
+            if text[key.clone()].contains('#') {
+                continue;
+            }
             out.push(Mark {
                 key: text[key].trim().to_string(),
                 value: text[value.clone()].to_string(),
@@ -99,6 +103,15 @@ mod tests {
     fn escaped_percent_is_not_a_comment() {
         assert_eq!(marks("50\\% \\pl{a}{1}").len(), 1);
         assert_eq!(marks("x \\\\% \\pl{a}{1}").len(), 0);
+    }
+
+    #[test]
+    fn macro_definitions_are_not_marks() {
+        assert_eq!(marks("\\newcommand{\\x}[1]{\\pl{#1}{2}}").len(), 0);
+        assert_eq!(
+            marks("\\begin{verbatim}\n\\pl{a}{1}\n\\end{verbatim}").len(),
+            0
+        );
     }
 
     #[test]
