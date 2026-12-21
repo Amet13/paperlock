@@ -23,6 +23,9 @@ pub const LOCK_FILE: &str = "paperlock.lock";
 pub struct Lock {
     #[serde(default)]
     pub figure: BTreeMap<String, Entry>,
+    /// Every `\pl{key}{value}` in the paper when `lock` ran: key to the value as printed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub number: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,7 +55,7 @@ fn short(hash: &str) -> &str {
     hash.get(..12).unwrap_or(hash)
 }
 
-fn read_lock(root: &Path) -> Result<Lock, String> {
+pub fn read_lock(root: &Path) -> Result<Lock, String> {
     let path = root.join(LOCK_FILE);
     if !path.is_file() {
         return Ok(Lock::default());
@@ -81,9 +84,21 @@ fn entry(config: &Config, fig: &Figure) -> Result<Entry, String> {
     })
 }
 
-/// Records every listed figure. Returns how many were written.
-pub fn lock(config: &Config) -> Result<usize, String> {
+/// Records every listed figure and every marked number. Returns how many figures were written.
+pub fn lock(config: &Config, files: &[PathBuf]) -> Result<usize, String> {
     let mut lock = Lock::default();
+    for file in files {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        for mark in crate::scan::marks(&text) {
+            let slot = lock.number.entry(mark.key).or_default();
+            if slot.is_empty() {
+                *slot = mark.value;
+            } else if !slot.split(" | ").any(|v| v == mark.value) {
+                slot.push_str(" | ");
+                slot.push_str(&mark.value);
+            }
+        }
+    }
     for fig in &config.figures {
         lock.figure.insert(key(&fig.file), entry(config, fig)?);
     }

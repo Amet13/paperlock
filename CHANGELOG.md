@@ -10,6 +10,7 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ### Added
 
+- `paperlock diff <git-ref|old.lock>`: lists each bound number and figure that changed since a tag, commit or older lock (old, new), plus added and removed ones. `--json` prints the list; `--fail-on-change` exits 1 when anything changed. `paperlock lock` now also records every `\pl` number in `paperlock.lock`, so run it before you tag a submission. Part of #57.
 - `stat = "mean_std"` on a `[[bind]]`: bind `mean ± std` over a results column (CSV or JSON) in one mark, and `fix` updates both numbers. Closes #53.
 - New warning `single-seed`: a number bound to one run (`runs.N...`) while the export holds other runs with the same name or the same params apart from the seed. Closes #47.
 - New warning `stale-best`: a bold `\pl` cell in a table that is no longer the best of its column after the results changed. Closes #52.

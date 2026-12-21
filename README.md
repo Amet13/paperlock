@@ -95,7 +95,9 @@ run = "run_id"                  # optional: a path inside the source that holds 
 ```
 
 `paperlock lock` writes SHA-256 hashes to `paperlock.lock` (commit it). `check` then reports a
-figure whose results changed since, so a stale plot cannot ship.
+figure whose results changed since, so a stale plot cannot ship. It also records every `\pl` number,
+so after a rebuttal `paperlock diff v1-submission` (a git tag, or an older lock file) lists which
+numbers moved, from what to what.
 
 **Experiment exports**: `paperlock import runs.csv --out results/runs.json` reads a Weights & Biases
 or MLflow export (.json or .csv) into `{"runs": [{"id", "name", "metrics", "params"}]}`. Bind

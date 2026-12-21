@@ -47,6 +47,19 @@ enum Cmd {
         /// A folder at or below the one that holds paperlock.toml. Default: the current folder.
         path: Option<PathBuf>,
     },
+    /// List the numbers and figures that changed since a git ref or an older paperlock.lock.
+    Diff {
+        /// A git tag, branch or commit, or the path of an older paperlock.lock.
+        since: String,
+        /// A folder at or below the one that holds paperlock.toml. Default: the current folder.
+        path: Option<PathBuf>,
+        /// Print the changes as JSON.
+        #[arg(long)]
+        json: bool,
+        /// Exit with code 1 when anything changed.
+        #[arg(long)]
+        fail_on_change: bool,
+    },
     /// Turn a Weights & Biases or `MLflow` export (.json or .csv) into a results file to bind to.
     Import {
         /// The exported file.
@@ -104,13 +117,20 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Cmd::Lock { path } => {
             let dir = path.unwrap_or_else(|| PathBuf::from("."));
             let config = Config::discover(&dir)?;
-            let n = paperlock::figure::lock(&config)?;
+            let files = collect_files(std::slice::from_ref(&config.root))?;
+            let n = paperlock::figure::lock(&config, &files)?;
             println!(
                 "Recorded {n} figure(s) in {}.",
                 paperlock::figure::LOCK_FILE
             );
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Diff {
+            since,
+            path,
+            json,
+            fail_on_change,
+        } => run_diff(&since, path, json, fail_on_change),
         Cmd::Import { file, out } => {
             let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
             let ext = file
@@ -177,6 +197,30 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             })
         }
     }
+}
+
+fn run_diff(
+    since: &str,
+    path: Option<PathBuf>,
+    json: bool,
+    fail_on_change: bool,
+) -> Result<ExitCode, String> {
+    let dir = path.unwrap_or_else(|| PathBuf::from("."));
+    let config = Config::discover(&dir)?;
+    let changes = paperlock::diff::since(&config.root, since)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&changes).map_err(|e| e.to_string())?
+        );
+    } else {
+        paperlock::diff::print(&changes);
+    }
+    Ok(if fail_on_change && !changes.is_empty() {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 fn print_text(findings: &[Finding]) {
