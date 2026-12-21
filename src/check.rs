@@ -111,7 +111,7 @@ pub fn collect_files(inputs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
             let root = input
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
+                .unwrap_or(Path::new(""));
             follow(input, root, &mut seen, &mut order)?;
         } else {
             return Err(format!(

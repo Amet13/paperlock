@@ -4,6 +4,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Fixed
+
+- Marks inside `verbatim`, `lstlisting`, `minted` and `\verb`, and `\pl{#1}{..}` in a macro definition, are no longer reported. Findings in `\input` files show `sec/a.tex`, not `./sec/a.tex`. A path that does not exist now says so, not "No paperlock.toml found".
+
 ### Added
 
 - `stat = "mean_std"` on a `[[bind]]`: bind `mean ± std` over a results column (CSV or JSON) in one mark, and `fix` updates both numbers. Closes #53.

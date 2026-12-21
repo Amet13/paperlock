@@ -90,8 +90,8 @@ fn setup(paths: Vec<PathBuf>) -> Result<(Config, Vec<PathBuf>), String> {
     } else {
         dir
     };
-    let config = Config::discover(&dir)?;
     let files = collect_files(&paths)?;
+    let config = Config::discover(&dir)?;
     Ok((config, files))
 }
 
