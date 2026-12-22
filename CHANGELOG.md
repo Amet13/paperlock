@@ -4,9 +4,15 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-22
+
 ### Added
 
 - `paperlock bind main.tex results.json` finds the numbers in the paper that are in the results and wraps them in `\pl`, with their `[[bind]]` entries. It shows a diff; `--apply` writes it (#65).
+- `paperlock diff <git-ref|old.lock>`: lists each bound number and figure that changed since a tag, commit or older lock (old, new), plus added and removed ones. `--json` prints the list; `--fail-on-change` exits 1 when anything changed. `paperlock lock` now also records every `\pl` number in `paperlock.lock`, so run it before you tag a submission. Part of #57.
+- `stat = "mean_std"` on a `[[bind]]`: bind `mean ± std` over a results column (CSV or JSON) in one mark, and `fix` updates both numbers. Closes #53.
+- New warning `single-seed`: a number bound to one run (`runs.N...`) while the export holds other runs with the same name or the same params apart from the seed. Closes #47.
+- New warning `stale-best`: a bold `\pl` cell in a table that is no longer the best of its column after the results changed. Closes #52.
 
 ### Changed
 
@@ -19,13 +25,6 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 - `fix` replaces only the number: `\pl{acc}{\textbf{90.5}}` keeps its `\textbf`. A bold number or a Unicode minus sign is no longer stale by itself.
 - Marks in a `comment` environment, in `\iffalse..\fi` or after `\end{document}` are not reported.
 - Marks inside `verbatim`, `lstlisting`, `minted` and `\verb`, and `\pl{#1}{..}` in a macro definition, are no longer reported. Findings in `\input` files show `sec/a.tex`, not `./sec/a.tex`, on Windows too. A path that does not exist now says so, not "No paperlock.toml found".
-
-### Added
-
-- `paperlock diff <git-ref|old.lock>`: lists each bound number and figure that changed since a tag, commit or older lock (old, new), plus added and removed ones. `--json` prints the list; `--fail-on-change` exits 1 when anything changed. `paperlock lock` now also records every `\pl` number in `paperlock.lock`, so run it before you tag a submission. Part of #57.
-- `stat = "mean_std"` on a `[[bind]]`: bind `mean ± std` over a results column (CSV or JSON) in one mark, and `fix` updates both numbers. Closes #53.
-- New warning `single-seed`: a number bound to one run (`runs.N...`) while the export holds other runs with the same name or the same params apart from the seed. Closes #47.
-- New warning `stale-best`: a bold `\pl` cell in a table that is no longer the best of its column after the results changed. Closes #52.
 
 ## 0.4.0 - 2026-12-15
 
