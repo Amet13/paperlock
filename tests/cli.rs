@@ -541,3 +541,81 @@ fn fix_keeps_the_formatting_around_a_number() {
         "\\pl{acc}{\\textbf{91.2}} \\verb|x| \\pl{acc}{$91.2$\\,\\%}"
     );
 }
+
+#[test]
+fn bind_restores_the_example_paper_and_is_idempotent() {
+    let d = tempdir::Dir::new();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/paper");
+    for dir in ["results", "sections"] {
+        fs::create_dir_all(d.path().join(dir)).unwrap();
+    }
+    // The example with its marks and paperlock.toml removed.
+    for file in ["main.tex", "sections/more.tex"] {
+        let mut text = fs::read_to_string(example.join(file)).unwrap();
+        while let Some(at) = text
+            .find("\\pl{")
+            .filter(|at| !text[..*at].ends_with("command{"))
+        {
+            let value = at + text[at..].find("}{").unwrap() + 2;
+            let end = value + text[value..].find('}').unwrap();
+            text = format!("{}{}{}", &text[..at], &text[value..end], &text[end + 1..]);
+        }
+        fs::write(d.path().join(file), text).unwrap();
+    }
+    for file in ["metrics.json", "baselines.csv", "seeds.csv"] {
+        fs::copy(
+            example.join("results").join(file),
+            d.path().join("results").join(file),
+        )
+        .unwrap();
+    }
+    let args = [
+        "bind",
+        "main.tex",
+        "results/metrics.json",
+        "results/baselines.csv",
+        "results/seeds.csv",
+        "--apply",
+    ];
+    let out = paperlock(d.path(), &args);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Wrapped 4 number(s)"), "{text}");
+    let check = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&check.stdout)
+    );
+    let read = |f: &str| fs::read_to_string(d.path().join(f)).unwrap();
+    let (tex, toml) = (read("main.tex"), read("paperlock.toml"));
+    paperlock(d.path(), &args);
+    assert_eq!((read("main.tex"), read("paperlock.toml")), (tex, toml));
+}
+
+#[test]
+fn bind_leaves_markup_years_and_ambiguous_numbers_alone() {
+    let d = project(
+        "\\documentclass{article}\n\\setlength{\\x}{1.5pt}\n\\begin{document}\nSection 2.5 and ResNet-101 in 2024, \\vspace{0.5em} $x^{2.5}$.\nWe train on 1{,}281{,}167 images and reach 71.5\\% and 0.25.\n\\begin{tabular}{p{2.5cm}c}\\cmidrule(lr){1-2} a & 63.2 \\\\ \\end{tabular}\n\\end{document}\n",
+        "",
+        r#"{"images": 1281167, "top1": 0.715, "a": 0.25, "b": 0.25, "base": 63.2,
+            "s": 2.5, "r": 101, "y": 2024, "w": 1.5, "h": 0.5}"#,
+    );
+    let out = paperlock(d.path(), &["bind", "main.tex", "r.json", "--apply"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("Wrapped 3 number(s); left 1 ambiguous"),
+        "{text}"
+    );
+    let tex = fs::read_to_string(d.path().join("main.tex")).unwrap();
+    assert!(tex.contains("\\pl{images}{1{,}281{,}167}"), "{tex}");
+    assert!(tex.contains("\\pl{top1}{71.5}\\%"), "{tex}");
+    assert!(tex.contains("& \\pl{base}{63.2}"), "{tex}");
+    let check = paperlock(d.path(), &["check", "main.tex"]);
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&check.stdout)
+    );
+}

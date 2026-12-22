@@ -274,6 +274,45 @@ fn normalize(s: &str) -> String {
         .collect()
 }
 
+/// Whether two texts are the same numbers, written differently: `1,234,567` and `1234567`,
+/// `1e-5` and `0.00001`.
+fn same_number(expected: &str, found: &str) -> bool {
+    let numbers = |s: &str| -> Option<Vec<f64>> {
+        normalize(s)
+            .split('±')
+            .map(|part| {
+                ungrouped(part)
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|x| x.is_finite())
+            })
+            .collect()
+    };
+    match (numbers(expected), numbers(found)) {
+        (Some(a), Some(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(&b)
+                    .all(|(a, b)| (a - b).abs() <= f64::EPSILON * a.abs().max(b.abs()))
+        }
+        _ => false,
+    }
+}
+
+/// `1,234,567.5` without its thousands separators; anything else as it is.
+fn ungrouped(s: &str) -> String {
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let whole = s.split_once('.').map_or(s, |(w, _)| w);
+    let mut groups = whole.trim_start_matches('-').split(',');
+    let first = groups.next().unwrap_or("");
+    let grouped = digits(first) && first.len() <= 3 && groups.all(|g| g.len() == 3 && digits(g));
+    if grouped {
+        s.replace(',', "")
+    } else {
+        s.to_string()
+    }
+}
+
 /// `value` with its number (or the two of `mean ± std`) replaced and everything around it, such
 /// as `\textbf{..}` or `\%`, kept. When it is not clear what to replace, `expected` and the
 /// trailing percent sign.
@@ -317,7 +356,7 @@ enum Verdict {
 
 /// True when `path` is `runs.N...` and another run in the export has the same name, or the
 /// same params apart from seeds. Then the number may be one run picked out of several seeds.
-fn is_one_of_several_seeds(data: &Value, path: &str) -> bool {
+pub(crate) fn is_one_of_several_seeds(data: &Value, path: &str) -> bool {
     let mut parts = path.split('.');
     let (Some("runs"), Some(idx)) = (parts.next(), parts.next()) else {
         return false;
@@ -408,6 +447,7 @@ impl Results<'_> {
         match rendered {
             Err(why) => Verdict::Unknown(why),
             Ok(expected) if normalize(&expected) == normalize(&mark.value) => Verdict::Ok,
+            Ok(expected) if same_number(&expected, &mark.value) => Verdict::Ok,
             Ok(expected) => Verdict::Stale { expected },
         }
     }
@@ -559,5 +599,27 @@ mod tests {
     fn fonts_and_the_minus_sign_do_not_make_a_number_stale() {
         assert_eq!(normalize("\\textbf{−0.5}\\%"), normalize("-0.5"));
         assert_ne!(normalize("\\textbf{0.5}"), normalize("-0.5"));
+    }
+}
+
+#[cfg(test)]
+mod same_number_tests {
+    use super::same_number;
+
+    #[test]
+    fn numbers_are_compared_by_value() {
+        for found in [
+            "1,234,567",
+            "1{,}234{,}567",
+            "1\\,234\\,567",
+            "$1{,}234{,}567$",
+        ] {
+            assert!(same_number("1234567", found), "{found}");
+        }
+        assert!(same_number("0.00001", "1e-5"));
+        assert!(same_number("1234 ± 5", "1,234 $\\pm$ 5"));
+        assert!(!same_number("1234567", "1,234,568"));
+        assert!(!same_number("12", "1,2"));
+        assert!(!same_number("91.2", "91.3"));
     }
 }

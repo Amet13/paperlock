@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -68,6 +68,17 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
     },
+    /// Find numbers in the paper that are in the results, and wrap them in \pl.
+    Bind {
+        /// The main .tex file.
+        paper: PathBuf,
+        /// Results files (.json or .csv) to look the numbers up in.
+        #[arg(required = true)]
+        results: Vec<PathBuf>,
+        /// Write the marks and the [[bind]] entries. Without it, only show them.
+        #[arg(long)]
+        apply: bool,
+    },
     /// Rewrite every stale number in place.
     Fix { paths: Vec<PathBuf> },
     /// Print the LaTeX definition of \pl for your preamble.
@@ -132,6 +143,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Bind {
+            paper,
+            results,
+            apply,
+        } => run_bind(&paper, &results, apply),
         Cmd::Diff {
             since,
             path,
@@ -207,6 +223,26 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             })
         }
     }
+}
+
+fn run_bind(paper: &Path, results: &[PathBuf], apply: bool) -> Result<ExitCode, String> {
+    let plan = paperlock::bind::plan(paper, results)?;
+    print!("{}", plan.report);
+    if apply {
+        paperlock::bind::apply(&plan)?;
+    }
+    let verb = if apply { "Wrapped" } else { "Would wrap" };
+    println!(
+        "{verb} {} number(s); left {} ambiguous.{}",
+        plan.wrapped,
+        plan.ambiguous,
+        if apply || plan.wrapped == 0 {
+            ""
+        } else {
+            " Run again with --apply to write this."
+        }
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_diff(
