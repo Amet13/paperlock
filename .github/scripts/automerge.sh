@@ -49,6 +49,8 @@ if [ -z "$pr_files" ] || [ "$(wc -l <<< "$pr_files")" -ge 2900 ]; then
 fi
 # shellcheck source=protected-files.sh
 . "$here/protected-files.sh"
+# shellcheck source=/dev/null
+. "$here/repo.sh"
 dependabot=false
 case "$author" in app/dependabot | dependabot\[bot\]) only_dependabot_commits "$pr" && dependabot=true ;; esac
 case "$dependabot" in
@@ -110,5 +112,5 @@ gh workflow run ci.yml --ref main
 # run that releases the merged version (no bump: it releases the unreleased version).
 case "$branch" in claude/release-v*) gh workflow run release.yml --ref main ;; esac
 # The website deploys on a push to main, which this merge is not: start it when its inputs changed.
-if grep -qE '^site/' <<< "$pr_files"; then gh workflow run pages.yml --ref main; fi
+if grep -qE "$PAGES_PATHS" <<< "$pr_files"; then gh workflow run pages.yml --ref main; fi
 echo "Merged #$pr and started CI on main."

@@ -1,6 +1,6 @@
 # Merges a pull request labelled `automerge` (Dependabot patch and minor updates) once
-# every check on its head commit has passed. It runs after CI finishes
-#, never checks out
+# every check on its head commit has passed. It runs after CI or Website finishes
+# (whichever is last sees every check done), never checks out
 # the pull request's code, and skips pull requests from forks. Without it, every passing
 # weekly update waits for a person.
 #
@@ -20,7 +20,7 @@ on:
   pull_request:
     types: [opened, reopened, ready_for_review, labeled]
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Website]
     types: [completed]
 
 permissions:

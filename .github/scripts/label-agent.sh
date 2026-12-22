@@ -2,7 +2,7 @@
 # Labels a pull request `automerge` when the repository owner's agents opened it: a
 # same-repository `claude/*` branch, by the owner, not a draft, changing nothing under .github/
 # (a change to what runs with write access stays for a person). Called by automerge.yml
-# after ci and codeql passed, so the label never starts a merge that CI has not cleared;
+# after CI passed, so the label never starts a merge that CI has not cleared;
 # automerge.sh then re-checks every check run and merges.
 #
 #   .github/scripts/label-agent.sh <branch> <sha>
@@ -28,8 +28,8 @@ if ! files="$(gh api "repos/$GH_REPO/pulls/$pr/files" --paginate --jq '.[] | .fi
   echo "Not labelled: the changed files of #$pr could not be read."
   exit 0
 fi
-if grep -qE '^\.github/' <<< "$files"; then
-  echo "Not labelled: #$pr changes .github/ (workflows, scripts); a person merges it."
+if grep -qE '^(\.github/|scripts/lockfile-prereleases\.mjs$)' <<< "$files"; then
+  echo "Not labelled: #$pr changes .github/ (workflows, scripts) or the pre-release guard; a person merges it."
   exit 0
 fi
 # Settings that decide what the supply chain accepts are not for an unattended merge either
