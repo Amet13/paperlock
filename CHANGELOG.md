@@ -4,12 +4,17 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Added
+
+- `paperlock bind main.tex results.json` finds the numbers in the paper that are in the results and wraps them in `\pl`, with their `[[bind]]` entries. It shows a diff; `--apply` writes it (#65).
+
 ### Changed
 
 - New website design: the home page shows your source, what the tool says about it and the fix, in white and dark green.
 
 ### Fixed
 
+- `check` compares numbers by value: `1,234,567` (also with `\,` or `{,}`) is no longer stale against 1234567, nor `1e-5` against 0.00001 (#60).
 - `check` no longer says "Every number matches the results" about numbers it did not read. It now follows `\input name`, `\subfile`, `\import` and `../` paths inside the project, and finds marks with a space or line break between `\pl`, the key and the value, and marks after `\verb` on the same line. An included file it cannot find is the new warning `unread-file`, and a paper with no marks says "Nothing was checked".
 - `fix` replaces only the number: `\pl{acc}{\textbf{90.5}}` keeps its `\textbf`. A bold number or a Unicode minus sign is no longer stale by itself.
 - Marks in a `comment` environment, in `\iffalse..\fi` or after `\end{document}` are not reported.

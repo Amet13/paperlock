@@ -49,6 +49,21 @@ CSV file. When it cannot read the result, it says "unverifiable" and why; it nev
 `check` follows `\input`, `\include`, `\subfile` and `\import` from the main file, or scans every `.tex` file when you
 give it a folder. A complete example is in [`examples/paper`](examples/paper).
 
+## Start from a paper you already have
+
+`paperlock bind` finds the numbers in your tables and text that are in your results files,
+and writes the marks and the `[[bind]]` entries for you:
+
+```console
+$ paperlock bind main.tex results/metrics.json            # shows the diff
+$ paperlock bind main.tex results/metrics.json --apply    # writes it
+```
+
+It matches each number at the precision the paper shows, also times 100. A number that fits
+several results is listed as ambiguous and left alone. Years, section and table numbers,
+citations, `\ref`, lengths and the preamble are skipped. Read the diff: a result can equal a
+number that means something else.
+
 ## Install
 
 ```bash
@@ -65,7 +80,8 @@ In CI, use the Action: `uses: Amet13/paperlock@v0.4.0` with `path` and `main` (s
 
 **Formats**: `raw` (as in the file), `int`, `fixed:N` (N decimals), `percent:N` (times 100, N
 decimals; write `\%` in the paper yourself, `fix` keeps it). Spaces, `$`, `\%` and
-font commands such as `\textbf` are ignored when comparing, and `fix` keeps them.
+font commands such as `\textbf` are ignored when comparing, and `fix` keeps them. Numbers are
+compared by value, so `1,234,567` matches 1234567 and `1e-5` matches 0.00001.
 
 **Seeds**: `stat = "mean_std"` makes `path` a column (`acc` in a CSV, `runs.acc` in JSON) and the
 paper shows `mean ± std` (sample std) of its rows, both in `format`. `fix` updates both numbers;

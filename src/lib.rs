@@ -6,6 +6,7 @@
 //! No network, no model: the verdict is a string comparison against the file.
 
 pub mod best;
+pub mod bind;
 pub mod check;
 pub mod config;
 pub mod diff;
