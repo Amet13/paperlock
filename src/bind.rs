@@ -82,7 +82,8 @@ fn skipped_arguments(name: &str) -> usize {
         | "include" | "includegraphics" | "vspace" | "hspace" | "url" | "href" | "num" | "SI"
         | "qty" | "cmidrule" | "cline" | "usepackage" | "documentclass" | "bibliography"
         | "bibliographystyle" | "scalebox" | "color" | "textcolor" | "cellcolor" | "rowcolor"
-        | "arxiv" => 1,
+        // `soul` cannot typeset a command with arguments inside these.
+        | "arxiv" | "hl" | "ul" | "st" | "so" | "caps" => 1,
         "setlength" | "addtolength" | "setcounter" | "addtocounter" | "multicolumn"
         | "multirow" | "resizebox" | "newcommand" | "renewcommand" | "providecommand" | "rule"
         | "pl" => 2,
@@ -572,9 +573,15 @@ impl Binder {
 fn define(texts: &[(PathBuf, String)], new: &mut [Option<String>], report: &mut String) {
     let defined = texts.iter().any(|(_, t)| {
         let code = mask(t);
-        ["{\\pl}", "\\def\\pl", "\\newcommand\\pl", "{paperlock}"]
-            .iter()
-            .any(|d| code.contains(d))
+        // `\def\plotsize` does not define `\pl`.
+        let bare = |d: &str| {
+            code.match_indices(d)
+                .any(|(at, _)| !code[at + d.len()..].starts_with(|c: char| c.is_ascii_alphabetic()))
+        };
+        code.contains("{\\pl}")
+            || code.contains("{paperlock}")
+            || bare("\\def\\pl")
+            || bare("\\newcommand\\pl")
     });
     if defined {
         return;
