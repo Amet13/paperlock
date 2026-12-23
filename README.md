@@ -72,9 +72,9 @@ curl -fsSL https://github.com/Amet13/paperlock/releases/latest/download/install.
 
 On Windows: `irm https://github.com/Amet13/paperlock/releases/latest/download/install.ps1 | iex`.
 Each release has SHA-256 checksums. To build from source instead:
-`cargo install --git https://github.com/Amet13/paperlock`.
+`cargo install --git https://github.com/Amet13/paperlock paperlock`.
 
-In CI, use the Action: `uses: Amet13/paperlock@v0.4.0` with `path` and `main` (see [`action.yml`](action.yml)).
+In CI, use the Action: `uses: Amet13/paperlock@v0.6.0` with `path` and `main` (see [`action.yml`](action.yml)).
 
 ## Reference
 
