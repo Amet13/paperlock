@@ -594,6 +594,20 @@ fn bind_restores_the_example_paper_and_is_idempotent() {
 }
 
 #[test]
+fn bind_defines_pl_beside_longer_names_and_skips_soul_arguments() {
+    let d = project(
+        "\\documentclass{article}\n\\def\\plotsize{0.96}\n\\begin{document}\n\\hl{We drive 63.2 km.} We reach 63.2.\n\\end{document}\n",
+        "",
+        r#"{"base": 63.2}"#,
+    );
+    paperlock(d.path(), &["bind", "main.tex", "r.json", "--apply"]);
+    let tex = fs::read_to_string(d.path().join("main.tex")).unwrap();
+    assert!(tex.contains("\\newcommand{\\pl}[2]{#2}"), "{tex}");
+    assert!(tex.contains("\\hl{We drive 63.2 km.}"), "{tex}");
+    assert!(tex.contains("reach \\pl{base}{63.2}."), "{tex}");
+}
+
+#[test]
 fn bind_leaves_markup_years_and_ambiguous_numbers_alone() {
     let d = project(
         "\\documentclass{article}\n\\setlength{\\x}{1.5pt}\n\\begin{document}\nSection 2.5 and ResNet-101 in 2024, \\vspace{0.5em} $x^{2.5}$.\nWe train on 1{,}281{,}167 images and reach 71.5\\% and 0.25.\n\\begin{tabular}{p{2.5cm}c}\\cmidrule(lr){1-2} a & 63.2 \\\\ \\end{tabular}\n\\end{document}\n",

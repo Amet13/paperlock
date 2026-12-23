@@ -4,6 +4,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Fixed
+
+- `bind` adds the definition of `\pl` when the preamble only defines a longer name such as `\plotsize`, and no longer wraps numbers inside `soul` commands (`\hl`, `\ul`, `\st`, `\so`, `\caps`). Both left a paper that did not compile.
+
 ### Changed
 
 - The `finding-v1` schema is now the one all three tools share. paperlock's findings are unchanged: they still always carry `file` and `line`.
