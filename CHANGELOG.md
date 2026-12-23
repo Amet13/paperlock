@@ -6,6 +6,7 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ### Fixed
 
+- The build-from-source command in the README and on the site names the package (`cargo install --git ... paperlock`); without it cargo stopped with "multiple packages". The Action example pins the current version.
 - `bind` adds the definition of `\pl` when the preamble only defines a longer name such as `\plotsize`, and no longer wraps numbers inside `soul` commands (`\hl`, `\ul`, `\st`, `\so`, `\caps`). Both left a paper that did not compile.
 
 ### Changed
