@@ -4,6 +4,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Changed
+
+- The `finding-v1` schema is now the one all three tools share. paperlock's findings are unchanged: they still always carry `file` and `line`.
+
 ## 0.6.0 - 2026-12-22
 
 ### Added
