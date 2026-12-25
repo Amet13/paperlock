@@ -72,3 +72,5 @@ and its files never change. Fix forward with a patch.
 ## Opening the release pull request
 
 Run `bash .github/scripts/release-pr.sh <patch|minor|major|X.Y.Z>` from a clean checkout of the default branch with a real token (an agent's or a person's `gh` login). The weekly Release proposal only opens a `Release due` issue. The pull request must not be opened by a workflow: a push made with the built-in token starts no pull_request run, and a dispatched run does not satisfy the ruleset's required check, so such a pull request can never merge. automerge.sh merges this one when CI passes and then starts release.yml, which releases the merged version.
+
+The script does not move the `Amet13/paperlock@v…` pins in `README.md` and `templates/paper/.github/workflows/paper.yml`: a test fails until you push them to the release branch.

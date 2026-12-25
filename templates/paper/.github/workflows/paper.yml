@@ -8,23 +8,29 @@ permissions:
   contents: read
 
 jobs:
-  paper:
+  numbers:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write   # lets the SARIF upload show findings as annotations
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Every number in the paper matches the results.
-      # Pin to a release tag once one has the sarif and fail-on inputs.
-      - uses: Amet13/paperlock@main
+      - uses: Amet13/paperlock@v0.6.0
         with:
           main: main.tex
-          sarif: paperlock.sarif
           fail-on: error
+
+  preflight:
+    runs-on: ubuntu-latest
+    container:
+      image: texlive/texlive:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # overfull reads the log and the PDF, so build first.
+      - run: latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
       # It builds, references are real, the venue's rules hold.
-      - uses: Amet13/overfull@v0.3.0
+      - uses: Amet13/overfull@v0
         with:
           fail-on: error
