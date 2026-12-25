@@ -7,6 +7,7 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 ### Fixed
 
 - The build-from-source command in the README and on the site names the package (`cargo install --git ... paperlock`); without it cargo stopped with "multiple packages". The Action example pins the current version.
+- The paper template's CI builds the PDF before `overfull` checks it; before, the job failed on every push because there was nothing to check. It also pins current releases of both Actions.
 
 ## 0.6.0 - 2026-12-22
 
