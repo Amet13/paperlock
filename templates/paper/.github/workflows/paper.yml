@@ -15,7 +15,7 @@ jobs:
         with:
           persist-credentials: false
       # Every number in the paper matches the results.
-      - uses: Amet13/paperlock@v0.6.0
+      - uses: Amet13/paperlock@v0.6.1
         with:
           main: main.tex
           fail-on: error
