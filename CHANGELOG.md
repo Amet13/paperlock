@@ -4,6 +4,8 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-28
+
 ### Fixed
 
 - The build-from-source command in the README and on the site names the package (`cargo install --git ... paperlock`); without it cargo stopped with "multiple packages". The Action example pins the current version.
