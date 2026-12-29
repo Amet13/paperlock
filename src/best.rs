@@ -54,26 +54,21 @@ fn bodies(text: &str) -> Vec<Range<usize>> {
 
 /// Positions of `&` and `\\` outside comments; `(is_row_break, byte)`.
 fn delimiters(text: &str, body: &Range<usize>) -> Vec<(bool, usize)> {
-    let b = text.as_bytes();
     let mut out = Vec::new();
-    let mut i = body.start;
-    while i < body.end {
-        match b[i] {
+    let mut bytes = text.as_bytes()[body.clone()].iter().enumerate();
+    while let Some((i, &c)) = bytes.next() {
+        match c {
             b'%' => {
-                while i < body.end && b[i] != b'\n' {
-                    i += 1;
+                bytes.find(|&(_, &c)| c == b'\n');
+            }
+            // `\\` breaks the row; any other escape (`\&`, `\%`) is skipped whole.
+            b'\\' => {
+                if matches!(bytes.next(), Some((_, b'\\'))) {
+                    out.push((true, body.start + i));
                 }
             }
-            b'\\' if i + 1 < body.end && b[i + 1] == b'\\' => {
-                out.push((true, i));
-                i += 2;
-            }
-            b'\\' => i += 2,
-            b'&' => {
-                out.push((false, i));
-                i += 1;
-            }
-            _ => i += 1,
+            b'&' => out.push((false, body.start + i)),
+            _ => {}
         }
     }
     out
@@ -239,5 +234,12 @@ mod tests {
     #[test]
     fn unbound_cells_are_not_judged() {
         assert_eq!(run(TABLE, &[("a", 0.85), ("b", 0.9)]), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn delimiters_skip_comments_and_escapes() {
+        let t = "x & \\& \\% & % & \\\\\n\\\\ \\";
+        let found: Vec<bool> = delimiters(t, &(0..t.len())).iter().map(|d| d.0).collect();
+        assert_eq!(found, [false, false, true]);
     }
 }
