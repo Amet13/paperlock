@@ -4,6 +4,11 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Fixed
+
+- `paperlock bind` stops when the file it is given has no `\begin{document}`; before, it wrapped the numbers without defining `\pl`, and the paper no longer compiled.
+- `paperlock bind` names a key after the whole path when two results end in the same name: `vit-b-ln`, not `ln`.
+
 ## 0.6.1 - 2026-12-28
 
 ### Fixed
