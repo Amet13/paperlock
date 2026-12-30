@@ -1,0 +1,172 @@
+/// `stale-best`: a bold table cell that is no longer the best of its column.
+///
+/// In each `tabular`, the cells of one column that hold a single `\pl` mark are compared.
+/// The direction is read from the numbers written in the paper.
+namespace paperlock
+
+pub struct Stale { mark: u64, message: str }
+
+@derive(Copy)
+struct Cell { mark: u64, col: u64, bold: bool }
+
+@derive(Copy)
+struct Delimiter { row: bool, at: u64 }
+
+@derive(Copy)
+struct Pair { cell: Cell, written: f64, result: f64 }
+
+fn same(a: f64, b: f64) -> bool {
+    abs(a - b) <= 0.000000001 * max_f(max_f(abs(a), abs(b)), 1.0)
+}
+
+fn max_f(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+
+fn min_f(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+
+fn written_number(s: str) -> Option<f64> {
+    let t = s.replace("\\%", "")
+    let clean = ""
+    let i: u64 = 0
+    while i < t.len() {
+        let r = rune(t, i)
+        if !is_space(r.c) && r.c != 36 && r.c != 37 { clean.push(t[i..r.next]) }
+        i = r.next
+    }
+    let .Some(x) = parse_float(clean) else { return .None }
+    if is_finite(x) { .Some(x) } else { .None }
+}
+
+/// Byte ranges of the bodies of `tabular` and `tabularx` environments.
+fn bodies(text: str) -> Vec<Span> {
+    let found: Vec<Span> = []
+    for env in ["tabular", "tabularx"] {
+        let begin = "\\begin{$env}"
+        let end = "\\end{$env}"
+        let from: u64 = 0
+        while find(text, from, begin) is .Some(p) {
+            let start = p + begin.len()
+            let .Some(q) = find(text, start, end) else { break }
+            found.push(Span { start, end: q })
+            from = q + end.len()
+        }
+    }
+    found
+}
+
+/// Positions of `&` and `\\` outside comments.
+fn delimiters(text: str, body: Span) -> Vec<Delimiter> {
+    let found: Vec<Delimiter> = []
+    let i = body.start
+    while i < body.end {
+        let c = text.byte(i)
+        if c == '%' {
+            while i < body.end && text.byte(i) != '\n' { i += 1 }
+        } else if c == '\\' {
+            // `\\` breaks the row; any other escape (`\&`, `\%`) is skipped whole.
+            if i + 1 < body.end && text.byte(i + 1) == '\\' { found.push(Delimiter { row: true, at: i }) }
+            i += 1
+        } else if c == '&' {
+            found.push(Delimiter { row: false, at: i })
+        }
+        i += 1
+    }
+    found
+}
+
+/// Cells (a mark alone, optionally bold) of one table.
+fn cells(text: str, marks: Vec<Mark>, body: Span) -> Vec<Cell> {
+    let delims = delimiters(text, body)
+    let found: Vec<Cell> = []
+    for index in 0..marks.len() {
+        let value = marks[index].value_span
+        if value.start < body.start || value.start >= body.end { continue }
+        let col: u64 = 0
+        let lo = body.start
+        let hi = body.end
+        for d in delims {
+            if d.at < value.start {
+                if d.row {
+                    col = 0
+                    lo = d.at + 2
+                } else {
+                    col += 1
+                    lo = d.at + 1
+                }
+            } else {
+                hi = d.at
+                break
+            }
+        }
+        let cell = sub(text, lo, std.num.max(hi, lo))
+        let inside: u64 = 0
+        for o in marks {
+            if lo <= o.value_span.start && o.value_span.start < hi { inside += 1 }
+        }
+        let bold = cell.contains("\\textbf{") || cell.contains("\\mathbf{") || cell.contains("\\bfseries")
+        // Whatever is left once the mark and bold wrappers are gone must be empty.
+        let .Some(open) = find(cell, 0, "\\pl{") else { continue }
+        let after = if value.end + 1 <= hi { sub(text, value.end + 1, hi) } else { "" }
+        let rest = sub(cell, 0, open)
+        rest.push(after)
+        let stripped = rest.replace("\\textbf{", "").replace("\\mathbf{", "").replace("\\bfseries", "")
+            .replace("\\hline", "").replace("$", "").replace("}", "").replace("{", "")
+        let left = ""
+        for line in lines(stripped) { left.push(split(line, '%')[0]) }
+        if inside == 1 && left.trim().len() == 0 {
+            found.push(Cell { mark: index, col, bold })
+        }
+    }
+    found
+}
+
+/// `value(key)` is the number the results give for a bound key, if there is one.
+pub fn stale_best(text: str, marks: Vec<Mark>, value: str -> Option<f64>) -> Vec<Stale> {
+    let found: Vec<Stale> = []
+    for body in bodies(text) {
+        let table_cells = cells(text, marks, body)
+        let max_col: u64 = 0
+        for c in table_cells { max_col = std.num.max(max_col, c.col) }
+        for col in 0..=max_col {
+            let pairs: Vec<Pair> = []
+            for c in table_cells {
+                if c.col != col { continue }
+                let w = written_number(marks[c.mark].value)
+                let r = value(marks[c.mark].key)
+                if w is .Some(written) {
+                    if r is .Some(result) {
+                        pairs.push(Pair { cell: c, written, result })
+                        continue
+                    }
+                }
+                pairs.clear()
+                break
+            }
+            if pairs.len() < 2 { continue }
+            let wmax = pairs[0].written
+            let wmin = pairs[0].written
+            let rmax = pairs[0].result
+            let rmin = pairs[0].result
+            for p in pairs {
+                wmax = max_f(wmax, p.written)
+                wmin = min_f(wmin, p.written)
+                rmax = max_f(rmax, p.result)
+                rmin = min_f(rmin, p.result)
+            }
+            for p in pairs {
+                if !p.cell.bold || same(wmax, wmin) { continue }
+                let higher = same(p.written, wmax)
+                let lower = same(p.written, wmin)
+                // Not the best in the paper either: not ours to judge.
+                if higher == lower { continue }
+                let ok = if higher { same(p.result, rmax) } else { same(p.result, rmin) }
+                if !ok {
+                    let key = marks[p.cell.mark].key.clone()
+                    let was = if higher { "highest" } else { "lowest" }
+                    let now = if higher { "higher" } else { "lower" }
+                    found.push(Stale { mark: p.cell.mark, message: "\\pl{$key} is bold as the $was of its column, but the results now have a $now one. Move the bold." })
+                }
+            }
+        }
+    }
+    found
+}

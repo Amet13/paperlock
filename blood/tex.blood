@@ -1,0 +1,146 @@
+/// The part of pipeline-core's LaTeX reader that paperlock uses: comments, `{...}` groups and
+/// the text LaTeX does not typeset.
+namespace paperlock
+
+/// The inner byte range of the `{...}` group that starts at `start`.
+pub fn group(text: str, start: u64) -> Option<Span> {
+    if start >= text.len() || text.byte(start) != '{' { return .None }
+    let depth: u64 = 0
+    let i = start
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '\\' {
+            i += 1
+        } else if c == '{' {
+            depth += 1
+        } else if c == '}' {
+            depth -= 1
+            if depth == 0 { return .Some(Span { start: start + 1, end: i }) }
+        }
+        i += 1
+    }
+    .None
+}
+
+fn skipped_env(env: str) -> bool {
+    env == "verbatim" || env == "verbatim*" || env == "Verbatim" || env == "Verbatim*"
+        || env == "lstlisting" || env == "lstlisting*" || env == "minted" || env == "comment"
+}
+
+/// `text` with everything LaTeX does not typeset as text blanked out. Byte offsets and line
+/// breaks stay the same. A block that is never closed is kept.
+pub fn mask(text: str) -> str {
+    let kept: u64 = 0
+    let i: u64 = 0
+    let out = ""
+    while i < text.len() {
+        let c = text.byte(i)
+        let skip_to: u64 = 0
+        if c == '%' {
+            skip_to = line_end(text, i)
+        } else if c == '\\' {
+            let name = command_name(text, i + 1)
+            if name.len() == 0 {
+                i += 2
+                continue
+            }
+            let after = i + 1 + name.len()
+            if hidden_until(text, name, after) is .Some(end) {
+                skip_to = end
+            } else {
+                i = url_end(text, name, after) ?? after
+                continue
+            }
+        } else {
+            i += 1
+            continue
+        }
+        out.push(text[kept..i])
+        for k in i..skip_to {
+            let b = text.byte(k)
+            std.text.push_byte(mut out, if b == '\n' || b == '\r' { b } else { ' ' })
+        }
+        kept = skip_to
+        i = skip_to
+    }
+    out.push(text[kept..text.len()])
+    out
+}
+
+fn line_end(text: str, from: u64) -> u64 { find(text, from, "\n") ?? text.len() }
+
+/// The letters (and `@`) of a command name that starts at `at`.
+fn command_name(text: str, at: u64) -> str {
+    if at > text.len() { return "" }
+    let end = at
+    while end < text.len() && (is_alpha(text.byte(end)) || text.byte(end) == '@') { end += 1 }
+    sub(text, at, end)
+}
+
+/// Where the hidden text ends when the command `name` (which stops at `after`) starts some.
+fn hidden_until(text: str, name: str, after: u64) -> Option<u64> {
+    if name == "begin" {
+        let .Some(g) = group(text, after) else { return .None }
+        let env = sub(text, g.start, g.end)
+        if !skipped_env(env) { return .None }
+        let end = "\\end{$env}"
+        let .Some(p) = find(text, after, end) else { return .None }
+        return .Some(p + end.len())
+    }
+    if name == "end" {
+        let .Some(g) = group(text, after) else { return .None }
+        return if sub(text, g.start, g.end) == "document" { .Some(text.len()) } else { .None }
+    }
+    if name == "iffalse" { return iffalse_end(text, after) }
+    if name == "verb" || name == "lstinline" {
+        let start = after + if at(text, after, "*") { 1 } else { 0 }
+        if start >= text.len() { return .None }
+        let delim = rune(text, start)
+        if is_space(delim.c) || (name == "lstinline" && (delim.c == 123 || delim.c == 91)) {
+            return .None
+        }
+        let body = delim.next
+        let stop = line_end(text, start)
+        if body > stop { return .Some(stop) }
+        let d = sub(text, start, body)
+        let found = find(text, body, d)
+        if found is .Some(p) {
+            if p + d.len() <= stop { return .Some(p + d.len()) }
+        }
+        return .Some(stop)
+    }
+    .None
+}
+
+/// The end of the `\fi` or `\else` that closes an `\iffalse`, with nested conditionals counted.
+fn iffalse_end(text: str, from: u64) -> Option<u64> {
+    let depth: u64 = 1
+    let i = from
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '%' {
+            i = line_end(text, i)
+        } else if c == '\\' {
+            let name = command_name(text, i + 1)
+            i += 1 + std.num.max(name.len(), 1)
+            if name == "fi" {
+                depth -= 1
+            } else if name == "else" && depth == 1 {
+                depth = 0
+            } else if name.starts_with("if") && name != "iff" && byte_at(text, i) != '{' {
+                depth += 1
+            }
+            if depth == 0 { return .Some(i) }
+        } else {
+            i += 1
+        }
+    }
+    .None
+}
+
+/// The end of the address in `\url{..}` and friends, where `%` is not a comment.
+fn url_end(text: str, name: str, after: u64) -> Option<u64> {
+    if !(name == "url" || name == "href" || name == "path" || name == "nolinkurl") { return .None }
+    let .Some(g) = group(text, after) else { return .None }
+    if g.end < line_end(text, after) { .Some(g.end) } else { .None }
+}

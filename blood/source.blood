@@ -1,0 +1,138 @@
+/// Reading a number out of a JSON or CSV results file.
+namespace paperlock
+
+/// Largest results file paperlock reads.
+const MAX_BYTES: u64 = 67108864
+
+fn load(path: str) -> Json needs { std.sys.Fs } fails { Failure } {
+    let real = try { canonicalize(path)? }
+    let .Ok(found) = real else { fail Failure { message: "$path does not exist" } }
+    let stat = try { std.sys.Fs.stat(found)? }
+    let .Ok(meta) = stat else { fail Failure { message: "$path does not exist" } }
+    if meta.len > MAX_BYTES { fail Failure { message: "$path is larger than 64 MB" } }
+    let bytes = read_bytes(path)?
+    let ext = if extension(path) is .Some(x) { std.text.ascii_lower_str(x) } else { "" }
+    if ext == "json" {
+        try { parse_json(bytes)? } catch {
+            Failure { message } => fail Failure { message: "$path is not valid JSON: $message" },
+        }
+    } else if ext == "csv" {
+        try { parse_csv(bytes)? } catch {
+            Failure { message } => fail Failure { message: "$path is not valid CSV: $message" },
+        }
+    } else {
+        fail Failure { message: "$path: only .json and .csv results are supported" }
+    }
+}
+
+/// A CSV file becomes an array of objects, one per data row, keyed by the header.
+fn parse_csv(data: [u8]) -> Json fails { Failure } {
+    let opts = csv.Options {}
+    let cursor = csv.Cursor.new(csv.bom_len(data), 1)
+    let record = csv.OwnedRecord.new()
+    let headers: Vec<str> = []
+    let rows: Vec<Json> = []
+    let first = true
+    let n: u64 = 0
+    let start = csv.bom_len(data)
+    while true {
+        let step = try { cursor.next_record(data, opts, mut record)? }
+        let .Ok(next) = step else { fail Failure { message: "CSV error: a quoted field is not closed or is too large" } }
+        let .Some(row) = next else { break }
+        let began = start
+        start = row.next
+        // Blank lines are not records.
+        if record.len() == 0 || (record.len() == 1 && record.field(0).len() == 0) { continue }
+        let fields: Vec<str> = []
+        for i in 0..record.len() {
+            let text = try { std.text.from_utf8_slice(record.field(i))? }
+            let .Ok(s) = text else { fail Failure { message: "CSV parse error: invalid utf-8 in record $n" } }
+            fields.push(s.clone())
+        }
+        if first {
+            headers = move fields
+            first = false
+            continue
+        }
+        n += 1
+        if fields.len() != headers.len() {
+            fail Failure { message: "CSV error: record $n (line: ${line_at(data, began)}, byte: $began): found record with ${fields.len()} fields, but the previous record has ${headers.len()} fields" }
+        }
+        let keys: Vec<str> = []
+        let vals: Vec<Json> = []
+        for i in 0..fields.len() { obj_put(mut keys, mut vals, headers[i], jstr(fields[i])) }
+        rows.push(Json.Obj { keys, vals })
+    }
+    Json.Arr { items: rows }
+}
+
+/// Follows a dotted path: object keys and array indexes, for example `runs.2.acc`.
+fn lookup(root: Json, path: str) -> Json fails { Failure } {
+    lookup_from(root, split(path, '.'), 0, path)?
+}
+
+fn lookup_from(cur: Json, segs: Vec<str>, n: u64, path: str) -> Json fails { Failure } {
+    if n == segs.len() { return cur.clone() }
+    let seg = segs[n].clone()
+    match cur {
+        .Obj { keys, vals } => {
+            for i in 0..keys.len() {
+                if keys[i] == seg { return lookup_from(vals[i], segs, n + 1, path)? }
+            }
+            fail Failure { message: "no key ${show(seg)} in ${show(path)}" }
+        }
+        .Arr { items } => {
+            let .Some(i) = parse_uint(seg) else { fail Failure { message: "${show(seg)} in ${show(path)} is not an index" } }
+            if i >= items.len() { fail Failure { message: "index $i is out of range in ${show(path)}" } }
+            lookup_from(items[i], segs, n + 1, path)?
+        }
+        _ => fail Failure { message: "${show(path)} goes past a plain value at ${show(seg)}" },
+    }
+}
+
+/// A string as Rust's `{:?}` prints it.
+fn show(s: str) -> str {
+    let out = ""
+    quote(mut out, s)
+    out
+}
+
+/// The values of a column: a path to an array, then a key read from every element.
+fn column(root: Json, path: str) -> Vec<Json> fails { Failure } {
+    column_from(root, split(path, '.'), 0, path)?
+}
+
+fn column_from(cur: Json, segs: Vec<str>, n: u64, path: str) -> Vec<Json> fails { Failure } {
+    if n == segs.len() {
+        if cur is .Arr { items } { return items.clone() }
+        fail Failure { message: "${show(path)} is not a column of values" }
+    }
+    if cur is .Arr { items } {
+        if parse_uint(segs[n]).is_none() {
+            let rest = tail_path(segs, n)
+            let out: Vec<Json> = []
+            for i in 0..items.len() { out.push(lookup(items[i], rest)?) }
+            return out
+        }
+    }
+    let one: Vec<str> = [segs[n].clone()]
+    let next = lookup_from(cur, one, 0, segs[n])?
+    column_from(next, segs, n + 1, path)?
+}
+
+fn tail_path(segs: Vec<str>, n: u64) -> str {
+    let out = segs[n].clone()
+    for i in n + 1..segs.len() {
+        out.push(".")
+        out.push(segs[i])
+    }
+    out
+}
+
+fn line_at(data: [u8], at: u64) -> u64 {
+    let n: u64 = 1
+    for i in 0..at {
+        if data[i] == '\n' { n += 1 }
+    }
+    n
+}

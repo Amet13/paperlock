@@ -1,0 +1,678 @@
+/// `paperlock bind`: find unwrapped numbers in the paper that are in the results, and wrap them.
+namespace paperlock
+
+/// The line `bind` adds to a preamble that has no `\pl` yet.
+const DEFINITION: str = "\\newcommand{\\pl}[2]{#2} % paperlock\n"
+
+/// One place a number can come from.
+struct Origin {
+    /// Results file, relative to the project root, with `/`.
+    source: str,
+    /// Dotted path inside it.
+    path: str,
+    mean_std: bool,
+}
+
+struct ResultValue {
+    origin: Origin,
+    values: Vec<Json>,
+    /// Text of the row the value is in, for a readable key.
+    label: Option<str>,
+    single_seed: bool,
+}
+
+/// A number written in the paper.
+struct Written {
+    span: Span,
+    /// Without thousands separators; `mean ± std` for a pair.
+    shown: str,
+    decimals: u64,
+    pair: bool,
+}
+
+/// What `bind` proposes.
+struct Plan {
+    /// New text of each file that changes.
+    paths: Vec<str>,
+    texts: Vec<str>,
+    /// `paperlock.toml` with the new entries, when there are any.
+    config: Option<(str, str)>,
+    /// The diff to show, and the numbers left alone.
+    report: str,
+    wrapped: u64,
+    ambiguous: u64,
+}
+
+fn name_after(code: str, at: u64) -> str {
+    let end = at + 1
+    while end < code.len() && (is_alpha(code.byte(end)) || code.byte(end) == '@') { end += 1 }
+    sub(code, at + 1, end)
+}
+
+fn bracket(code: str, at: u64) -> Option<u64> {
+    if byte_at(code, at) != '[' { return .None }
+    let .Some(p) = find(code, at, "]") else { return .None }
+    .Some(p + 1)
+}
+
+fn spaces(code: str, at: u64) -> u64 {
+    let i = at
+    while i < code.len() {
+        let b = code.byte(i)
+        if !(b == ' ' || b == '\t' || b == '\n' || b == '\r') { break }
+        i += 1
+    }
+    i
+}
+
+/// How many `{}` arguments of `\name` hold no number a reader takes from an experiment.
+fn skipped_arguments(name: str) -> u64 {
+    for n in ["ref", "eqref", "cref", "Cref", "autoref", "pageref", "label", "input", "include",
+        "includegraphics", "vspace", "hspace", "url", "href", "num", "SI", "qty", "cmidrule", "cline",
+        "usepackage", "documentclass", "bibliography", "bibliographystyle", "scalebox", "color",
+        "textcolor", "cellcolor", "rowcolor",
+        // `soul` cannot typeset a command with arguments inside these.
+        "arxiv", "hl", "ul", "st", "so", "caps"] {
+        if name == n { return 1 }
+    }
+    for n in ["setlength", "addtolength", "setcounter", "addtocounter", "multicolumn", "multirow",
+        "resizebox", "newcommand", "renewcommand", "providecommand", "rule", "pl"] {
+        if name == n { return 2 }
+    }
+    if name == "definecolor" { return 3 }
+    if name.starts_with("cite") || name.ends_with("cite") { return 1 }
+    0
+}
+
+/// Byte ranges of a file where numbers are markup, not results.
+fn markup(code: str) -> Vec<Span> {
+    let found: Vec<Span> = []
+    if find(code, 0, "\\begin{document}") is .Some(begin) { found.push(Span { start: 0, end: begin }) }
+    for marker in ["\\end{document}", "\\begin{thebibliography}"] {
+        if find(code, 0, marker) is .Some(from) { found.push(Span { start: from, end: code.len() }) }
+    }
+    let next_from: u64 = 0
+    while find(code, next_from, "\\") is .Some(at) {
+        next_from = at + 1
+        let name = name_after(code, at)
+        if name.len() == 0 {
+            // `\\[2pt]`
+            if byte_at(code, at + 1) == '\\' {
+                if bracket(code, at + 2) is .Some(end) { found.push(Span { start: at, end }) }
+            }
+            continue
+        }
+        let to = at + 1 + name.len()
+        if byte_at(code, to) == '*' { to += 1 }
+        let arguments = skipped_arguments(name)
+        if name == "begin" {
+            if group(code, to) is .Some(env) {
+                let e = sub(code, env.start, env.end)
+                arguments = if e == "tabular" || e == "array" || e == "minipage" { 2 }
+                    else if e == "tabular*" || e == "tabularx" { 3 }
+                    else { 1 }
+            }
+        }
+        // `\name[options]{a}[more]{b}`; `(lr)` follows `\cmidrule`.
+        let taken: u64 = 0
+        while true {
+            let next = spaces(code, to)
+            if bracket(code, next) is .Some(end) {
+                to = end
+            } else if byte_at(code, next) == '(' && name == "cmidrule" {
+                to = if find(code, next, ")") is .Some(p) { p + 1 } else { code.len() }
+            } else {
+                if taken >= arguments { break }
+                let .Some(g) = group(code, next) else { break }
+                to = std.num.min(g.end + 1, code.len())
+                taken += 1
+            }
+        }
+        found.push(Span { start: at, end: to })
+    }
+    found
+}
+
+/// Words that make the number after them a label: `Section 3`, `Table~2`.
+fn after_label(before_text: str) -> bool {
+    let end = before_text.len()
+    while end > 0 {
+        let b = before_text.byte(end - 1)
+        if !(b == ' ' || b == '~' || b == '\t' || b == '\n' || b == '(') { break }
+        end -= 1
+    }
+    let start = end
+    for _ in 0..10 {
+        if start == 0 { break }
+        start = before(before_text, start)
+    }
+    let word = std.text.ascii_lower_str(sub(before_text, start, end))
+    for label in ["section", "sec.", "table", "tab.", "figure", "fig.", "equation", "eq.", "appendix",
+        "chapter", "algorithm", "theorem", "step", "arxiv:"] {
+        if word.ends_with(label) { return true }
+    }
+    false
+}
+
+struct Digits { end: u64, clean: str, decimals: u64 }
+
+fn take_digits(code: str, from: u64) -> u64 {
+    let i = from
+    while i < code.len() && is_digit(code.byte(i)) { i += 1 }
+    i
+}
+
+/// The end of the digits at `at`, with thousands separators (`,`, `\,`, `{,}`) and one decimal
+/// part, and the number without the separators.
+fn digits(code: str, start_at: u64) -> Digits {
+    let end = take_digits(code, start_at)
+    let clean = sub(code, start_at, end)
+    if end - start_at <= 3 {
+        while true {
+            let more = false
+            for sep in ["{,}", "\\,", ","] {
+                if at(code, end, sep) {
+                    let start = end + sep.len()
+                    let stop = take_digits(code, start)
+                    if stop - start == 3 {
+                        clean.push(code[start..stop])
+                        end = stop
+                        more = true
+                        break
+                    }
+                }
+            }
+            if !more { break }
+        }
+    }
+    let decimals: u64 = 0
+    if byte_at(code, end) == '.' {
+        let stop = take_digits(code, end + 1)
+        if stop > end + 1 {
+            decimals = stop - end - 1
+            clean.push(code[end..stop])
+            end = stop
+        }
+    }
+    Digits { end, clean, decimals }
+}
+
+fn alphabetic(c: u32) -> bool {
+    if std.text.Char.check(c) is .Some(ch) { std.text.is_alphabetic(ch) } else { false }
+}
+
+fn alphanumeric(c: u32) -> bool {
+    if std.text.Char.check(c) is .Some(ch) { std.text.is_alphanumeric(ch) } else { false }
+}
+
+/// Whether the number at `span` can be a result, judged by what touches it.
+fn may_be_result(code: str, span: Span, clean: str, decimals: u64) -> bool {
+    let head = sub(code, 0, span.start)
+    let rest = span.end
+    let previous: u32 = 32
+    let second: Option<u32> = .None
+    if span.start > 0 {
+        let p = before(code, span.start)
+        previous = rune(code, p).c
+        if p > 0 { second = .Some(rune(code, before(code, p)).c) }
+    }
+    let joined = alphabetic(previous) || previous == 46 || previous == 95 || previous == 94 || previous == 35
+        || previous == 92 || head.ends_with("_{") || head.ends_with("^{")
+    // a letter or digit before a `-`
+    if previous == 45 {
+        if second is .Some(c) {
+            if alphanumeric(c) { joined = true }
+        }
+    }
+    let unit = rest < code.len() && alphabetic(rune(code, rest).c)
+    for w in ["\\linewidth", "\\textwidth", "\\columnwidth", "\\baselineskip"] {
+        if at(code, rest, w) { unit = true }
+    }
+    let more = byte_at(code, rest) == '.' && is_digit(byte_at(code, rest + 1))
+    let percent = at(code, rest, "\\%")
+    // The `1.5` of `1.5\times10^{20}` is not the number.
+    let next = rest
+    while next < code.len() {
+        let r = rune(code, next)
+        if !is_space(r.c) { break }
+        next = r.next
+    }
+    let power = false
+    for op in ["\\times", "\\cdot"] {
+        if at(code, next, op) {
+            let i = next + op.len()
+            while byte_at(code, i) == ' ' || byte_at(code, i) == '{' { i += 1 }
+            if at(code, i, "10^") { power = true }
+        }
+    }
+    let year = decimals == 0 && !percent && clean.len() == 4
+        && std.text.cmp(clean, "1900") != std.Ordering.Less && std.text.cmp(clean, "2100") != std.Ordering.Greater
+    let signs: u64 = 0
+    while signs < clean.len() && clean.byte(signs) == '-' { signs += 1 }
+    let telling = decimals > 0 || percent || clean.len() - signs >= 3
+    !joined && !unit && !more && !power && !year && telling && !after_label(head)
+}
+
+fn skip_math(code: str, from: u64) -> u64 {
+    let i = from
+    while byte_at(code, i) == ' ' || byte_at(code, i) == '$' || byte_at(code, i) == '~' { i += 1 }
+    i
+}
+
+/// The position after a `±` that follows `at`.
+fn plus_minus(code: str, from: u64) -> Option<u64> {
+    let i = skip_math(code, from)
+    if at(code, i, "\\pm") { return .Some(skip_math(code, i + 3)) }
+    if at(code, i, "±") { return .Some(skip_math(code, i + 2)) }
+    .None
+}
+
+fn numbers(text: str) -> Vec<Written> {
+    let code = mask(text)
+    let skip = markup(code)
+    let found: Vec<Written> = []
+    let from: u64 = 0
+    while from < code.len() {
+        if !is_digit(code.byte(from)) {
+            from += 1
+            continue
+        }
+        let first = from
+        let d = digits(code, first)
+        let end = d.end
+        let clean = d.clean.clone()
+        from = end
+        let inside = false
+        for r in skip {
+            if r.start <= first && first < r.end { inside = true }
+        }
+        if inside { continue }
+        // A minus sign that is not a range or a hyphen.
+        let start = first
+        let head = sub(code, 0, first)
+        for minus in ["-", "−"] {
+            if head.ends_with(minus) {
+                let cut = head.len() - minus.len()
+                let joined = false
+                if cut > 0 {
+                    let c = rune(head, before(head, cut)).c
+                    joined = alphanumeric(c) || c == 45
+                }
+                if !joined {
+                    start = cut
+                    let negative = "-"
+                    negative.push(clean)
+                    clean = negative
+                }
+            }
+        }
+        if !may_be_result(code, Span { start, end }, clean, d.decimals) { continue }
+        let pair = false
+        if plus_minus(code, end) is .Some(second) {
+            if is_digit(byte_at(code, second)) {
+                let other = digits(code, second)
+                clean = "$clean ± ${other.clean}"
+                end = other.end
+                from = other.end
+                pair = true
+            }
+        }
+        found.push(Written { span: Span { start, end }, shown: clean, decimals: d.decimals, pair })
+    }
+    found
+}
+
+fn numeric(v: Json) -> bool {
+    let n: Option<f64> = try { number(v)? }
+    if n is .Some(x) { is_finite(x) } else { false }
+}
+
+fn label_of(row: Json) -> Option<str> {
+    for k in ["name", "model", "method", "system", "dataset", "task", "id"] {
+        if obj_get(row, k) is .Some(v) {
+            if v is .Str { s } { return .Some(s.clone()) }
+        }
+    }
+    .None
+}
+
+fn dotted(prefix: str, key: str) -> str { if prefix.len() == 0 { key.clone() } else { "$prefix.$key" } }
+
+/// A path cannot name a key that has a dot in it; seeds are not results.
+fn nameable(k: str) -> bool { !k.contains(".") && !std.text.ascii_lower_str(k).contains("seed") }
+
+fn result_entry(data: Json, source: str, path: str, mean_std: bool, values: Vec<Json>, label: Option<str>) -> ResultValue {
+    let single_seed = !mean_std && is_one_of_several_seeds(data, path)
+    let name: Option<str> = .None
+    if label is .Some(l) { name = .Some(l.clone()) }
+    ResultValue { origin: Origin { source: source.clone(), path: path.clone(), mean_std }, values: values.clone(), label: move name, single_seed }
+}
+
+/// Every number in a results file, and every column that has a mean and a spread.
+fn collect_entries(data: Json, v: Json, path: str, label: Option<str>, source: str, mut found: Vec<ResultValue>) {
+    match v {
+        .Obj { keys, vals } => {
+            for i in 0..keys.len() {
+                if nameable(keys[i]) { collect_entries(data, vals[i], dotted(path, keys[i]), label, source, mut found) }
+            }
+        }
+        .Arr { items } => {
+            for i in 0..items.len() {
+                let name = label_of(items[i])
+                if name.is_none() {
+                    if label is .Some(l) { name = .Some(l.clone()) }
+                }
+                collect_entries(data, items[i], dotted(path, "$i"), name, source, mut found)
+            }
+            if items.len() < 2 { return }
+            let columns: Vec<str> = []
+            for item in items {
+                if item is .Obj { keys, .. } {
+                    for k in keys {
+                        if !nameable(k) { continue }
+                        let (at_slot, have) = slot(columns, k)
+                        if !have { put_at(mut columns, at_slot, k.clone()) }
+                    }
+                }
+            }
+            for k in columns {
+                let column_path = dotted(path, k)
+                let values: Option<Vec<Json>> = try { column(data, column_path)? }
+                if values is .Some(list) {
+                    let all = true
+                    for x in list {
+                        if !numeric(x) { all = false }
+                    }
+                    if all { found.push(result_entry(data, source, column_path, true, list, .None)) }
+                }
+            }
+            if path.len() > 0 {
+                let all = true
+                for x in items {
+                    if !numeric(x) { all = false }
+                }
+                if all { found.push(result_entry(data, source, path, true, items, .None)) }
+            }
+        }
+        _ => {
+            if path.len() > 0 && numeric(v) {
+                let values: Vec<Json> = [v.clone()]
+                found.push(result_entry(data, source, path, false, values, label))
+            }
+        }
+    }
+}
+
+/// The format under which the result prints as the number in the paper.
+fn fitting_format(e: ResultValue, n: Written) -> Option<Format> {
+    if e.origin.mean_std != n.pair { return .None }
+    let plain = if n.decimals == 0 { Format.Int } else { Format.Fixed { n: n.decimals } }
+    // A whole number is too little to round a result to: `28` is not 28.07.
+    let rounded = false
+    if plain == Format.Int {
+        for v in e.values {
+            let x: Option<f64> = try { number(v)? }
+            if x is .Some(value) {
+                if abs(value - std.f64.trunc(value)) > 0.0000000000000002220446049250313 { rounded = true }
+            }
+        }
+    }
+    for f in [plain, Format.Percent { n: n.decimals }] {
+        if rounded && f == Format.Int { continue }
+        let printed = try {
+            if n.pair { render_mean_std(f, e.values)? } else { render(f, e.values[0])? }
+        }
+        if printed is .Ok(p) {
+            if p == n.shown { return .Some(f) }
+        }
+    }
+    .None
+}
+
+fn slug(s: str) -> str {
+    let cleaned = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let r = rune(s, i)
+        if alphanumeric(r.c) { cleaned.push(s[i..r.next]) } else { cleaned.push("-") }
+        i = r.next
+    }
+    let kept = ""
+    for part in split(cleaned, '-') {
+        if part.len() == 0 { continue }
+        if kept.len() > 0 { kept.push("-") }
+        kept.push(part)
+    }
+    std.text.lower(kept)
+}
+
+/// A short key that says what the number is and is not taken yet.
+fn new_key(e: ResultValue, taken: Set<str>) -> str {
+    let parts = split(e.origin.path, '.')
+    let last = "value"
+    let k = parts.len()
+    while k > 0 {
+        k -= 1
+        if parse_uint(parts[k]).is_none() {
+            last = parts[k].clone()
+            break
+        }
+    }
+    let base = if e.label is .Some(l) { slug("$l-$last") } else { slug(last) }
+    if base.len() == 0 { base = "value" }
+    let long = slug(e.origin.path)
+    for candidate in [base.clone(), long] {
+        if candidate.len() > 0 && !taken.contains(candidate) { return candidate.clone() }
+    }
+    for i in 2..=taken.len() + 2 {
+        let candidate = "$base-$i"
+        if !taken.contains(candidate) { return candidate }
+    }
+    base
+}
+
+fn origin_id(o: Origin, format: str) -> str { "${show(o.source)}${show(o.path)}${o.mean_std} $format" }
+
+struct Binder {
+    entries: Vec<ResultValue>,
+    keys: Set<str>,
+    bound: Map<str, str>,
+    added: str,
+}
+
+fn key_for(mut b: Binder, i: u64, format: Format) -> str {
+    let name = format_name(format)
+    let id = origin_id(b.entries[i].origin, name)
+    if b.bound.lookup(id) is .Some(k) { return k }
+    let key = new_key(b.entries[i], b.keys)
+    let source = toml_string(b.entries[i].origin.source)
+    let path = toml_string(b.entries[i].origin.path)
+    b.added.push("\n[[bind]]\nkey = ${toml_string(key)}\nsource = $source\npath = $path\nformat = ${toml_string(name)}\n")
+    if b.entries[i].origin.mean_std { b.added.push("stat = \"mean_std\"\n") }
+    let _ = b.keys.insert(key.clone())
+    b.bound.insert(id, key.clone())
+    key
+}
+
+/// The new text of one file, if any number in it can be wrapped.
+fn bind_file(mut b: Binder, file: str, text: str, mut plan: Plan) -> Option<str> {
+    let spans: Vec<Span> = []
+    let with: Vec<str> = []
+    for n in numbers(text) {
+        let fits: Vec<u64> = []
+        let formats: Vec<Format> = []
+        for i in 0..b.entries.len() {
+            if fitting_format(b.entries[i], n) is .Some(f) {
+                fits.push(i)
+                formats.push(f)
+            }
+        }
+        if fits.len() == 0 { continue }
+        let place = "${slashed(file)}:${line_of(text, n.span.start)}"
+        if fits.len() == 1 && !b.entries[fits[0]].single_seed {
+            let key = key_for(mut b, fits[0], formats[0])
+            let value = sub(text, n.span.start, n.span.end)
+            spans.push(n.span)
+            with.push("\\pl{$key}{$value}")
+        } else if fits.len() == 1 {
+            plan.ambiguous += 1
+            let path = b.entries[fits[0]].origin.path.clone()
+            let source = b.entries[fits[0]].origin.source.clone()
+            plan.report.push("$place  ${n.shown} left alone: $path in $source is one run of several seeds\n")
+        } else {
+            plan.ambiguous += 1
+            let list = ""
+            let shown = std.num.min(fits.len(), 4)
+            for k in 0..shown {
+                if k > 0 { list.push(", ") }
+                list.push(b.entries[fits[k]].origin.path)
+                list.push(" in ")
+                list.push(b.entries[fits[k]].origin.source)
+            }
+            if fits.len() > shown { list.push(" and ${fits.len() - shown} more") }
+            plan.report.push("$place  ${n.shown} is ambiguous: $list\n")
+        }
+    }
+    if spans.len() == 0 { return .None }
+    plan.wrapped += spans.len()
+    let new = text.clone()
+    let k = spans.len()
+    while k > 0 {
+        k -= 1
+        new = splice(new, spans[k], with[k])
+    }
+    let old_lines = lines(text)
+    let new_lines = lines(new)
+    for i in 0..std.num.min(old_lines.len(), new_lines.len()) {
+        if old_lines[i] != new_lines[i] {
+            plan.report.push("${slashed(file)}:${i + 1}\n- ${old_lines[i]}\n+ ${new_lines[i]}\n")
+        }
+    }
+    .Some(new)
+}
+
+fn defines_bare(code: str, d: str) -> bool {
+    let from: u64 = 0
+    while find(code, from, d) is .Some(p) {
+        from = p + d.len()
+        if !is_alpha(byte_at(code, from)) { return true }
+    }
+    false
+}
+
+/// Adds the definition of `\pl` to the preamble when no file of the paper has one.
+fn define(files: Vec<str>, texts: Vec<str>, mut new: Vec<str>, mut changed: Vec<bool>, mut report: str) {
+    for t in texts {
+        let code = mask(t)
+        // `\def\plotsize` does not define `\pl`.
+        if code.contains("{\\pl}") || code.contains("{paperlock}") || defines_bare(code, "\\def\\pl")
+            || defines_bare(code, "\\newcommand\\pl") {
+            return
+        }
+    }
+    for i in 0..files.len() {
+        let current = new[i].clone()
+        if find(mask(current), 0, "\\begin{document}") is .Some(p) {
+            new[i] = splice(current, Span { start: p, end: p }, DEFINITION)
+            changed[i] = true
+            report.push("${slashed(files[i])}\n+ $DEFINITION")
+            return
+        }
+    }
+}
+
+fn strip_root(full: str, root: str) -> Option<str> {
+    let a = components(full)
+    let b = components(root)
+    if a.len() < b.len() { return .None }
+    for i in 0..b.len() {
+        if a[i] != b[i] { return .None }
+    }
+    let rest = ""
+    for i in b.len()..a.len() { rest = join(rest, a[i]) }
+    .Some(rest)
+}
+
+/// Proposes marks for the numbers in `paper` (and what it includes) that are in `results`.
+fn make_plan(paper: str, results: Vec<str>) -> Plan needs { std.sys.Fs } fails { Failure } {
+    let up = parent(paper)
+    let paper_is_dir = is_dir(paper)
+    let here = if up.len() > 0 && !paper_is_dir { up } else if paper_is_dir { paper.clone() } else { "." }
+    let start = try { canonicalize(here)? } catch {
+        e => fail Failure { message: "$here: ${io_message(e)}" },
+    }
+    let config = if project_root(start).is_some() { discover(here)? } else { parse_config(start, "")? }
+    let found: Vec<ResultValue> = []
+    for file in results {
+        let full = try { canonicalize(file)? } catch {
+            e => fail Failure { message: "$file: ${io_message(e)}" },
+        }
+        let .Some(relative) = strip_root(full, config.root) else {
+            fail Failure { message: "$file is outside ${config.root}, the folder of paperlock.toml." }
+        }
+        let data = load(full)?
+        collect_entries(data, data, "", .None, slashed(relative), mut found)
+    }
+    found.sort_by { a, b => compare_origin(a.origin, b.origin) }
+    let binder = Binder { entries: found, keys: Set.new(), bound: Map.new(), added: "" }
+    for i in 0..config.bindings.len() {
+        let key = config.bindings[i].key.clone()
+        let _ = binder.keys.insert(key.clone())
+        let origin = Origin { source: slashed(config.bindings[i].source), path: config.bindings[i].path.clone(), mean_std: config.bindings[i].mean_std }
+        let name = format_name(config.bindings[i].format)
+        binder.bound.insert(origin_id(origin, name), key)
+    }
+    let inputs: Vec<str> = [paper.clone()]
+    let files = collect_files(config.root, inputs)?.read.clone()
+    let texts: Vec<str> = []
+    for file in files { texts.push(read_text(file)?) }
+    let plan = Plan { paths: [], texts: [], config: .None, report: "", wrapped: 0, ambiguous: 0 }
+    let new: Vec<str> = []
+    let changed: Vec<bool> = []
+    for i in 0..files.len() {
+        let result = bind_file(mut binder, files[i], texts[i], mut plan)
+        if result is .Some(text) {
+            new.push(text.clone())
+            changed.push(true)
+        } else {
+            new.push(texts[i].clone())
+            changed.push(false)
+        }
+    }
+    if plan.wrapped > 0 { define(files, texts, mut new, mut changed, mut plan.report) }
+    for i in 0..files.len() {
+        if changed[i] {
+            plan.paths.push(files[i].clone())
+            plan.texts.push(new[i].clone())
+        }
+    }
+    if binder.added.len() > 0 {
+        let path = join(config.root, "paperlock.toml")
+        let old = ""
+        let read: Option<str> = try { read_text(path)? }
+        if read is .Some(t) { old = t.clone() }
+        plan.report.push("paperlock.toml")
+        for line in lines(binder.added) {
+            plan.report.push("\n+ ")
+            plan.report.push(line)
+        }
+        plan.report.push("\n")
+        let gap = if old.len() == 0 || old.ends_with("\n") { "" } else { "\n" }
+        plan.config = .Some((path, "$old$gap${binder.added}"))
+    }
+    plan
+}
+
+fn compare_origin(a: Origin, b: Origin) -> std.Ordering {
+    let by_source = std.text.cmp(a.source, b.source)
+    if by_source != std.Ordering.Equal { return by_source }
+    let by_path = std.text.cmp(a.path, b.path)
+    if by_path != std.Ordering.Equal { return by_path }
+    if a.mean_std == b.mean_std { std.Ordering.Equal } else if b.mean_std { std.Ordering.Less } else { std.Ordering.Greater }
+}
+
+/// Writes the plan.
+fn apply_plan(plan: Plan) needs { std.sys.Fs } fails { Failure } {
+    for i in 0..plan.paths.len() { write_text(plan.paths[i], plan.texts[i])? }
+    if plan.config is .Some(c) { write_text(c.0, c.1)? }
+}

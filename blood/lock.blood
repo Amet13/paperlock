@@ -1,0 +1,192 @@
+/// `paperlock.lock`: what each figure and number was when `lock` ran.
+namespace paperlock
+
+/// Name of the record file, next to `paperlock.toml`.
+const LOCK_FILE: str = "paperlock.lock"
+
+pub struct LockEntry { figure_sha256: str, source_sha256: str, run: Option<str> }
+
+/// Both maps are sorted by key, like the file.
+struct Lock {
+    figure_keys: Vec<str>,
+    figures: Vec<LockEntry>,
+    number_keys: Vec<str>,
+    numbers: Vec<str>,
+}
+
+/// Where `key` is, or belongs, in sorted `keys`.
+fn slot(keys: Vec<str>, key: str) -> (u64, bool) {
+    let i: u64 = 0
+    while i < keys.len() && std.text.cmp(keys[i], key) == std.Ordering.Less { i += 1 }
+    (i, i < keys.len() && keys[i] == key)
+}
+
+fn index_of(keys: Vec<str>, key: str) -> Option<u64> {
+    let (i, found) = slot(keys, key)
+    if found { .Some(i) } else { .None }
+}
+
+fn bare_key(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !(is_alpha(b) || is_digit(b) || b == '-' || b == '_') { return false }
+    }
+    true
+}
+
+/// What a string holds that decides how TOML may quote it.
+struct Metrics { single: u64, double: u64, control: bool, backslash: bool, newline: bool }
+
+fn metrics(s: str) -> Metrics {
+    let m = Metrics { single: 0, double: 0, control: false, backslash: false, newline: false }
+    let single: u64 = 0
+    let double: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        single = if b == '\'' { single + 1 } else { 0 }
+        double = if b == '"' { double + 1 } else { 0 }
+        m.single = std.num.max(m.single, single)
+        m.double = std.num.max(m.double, double)
+        if b == '\\' { m.backslash = true }
+        else if b == '\n' { m.newline = true }
+        else if b != '\t' && (b < 32 || b == 127) { m.control = true }
+    }
+    m
+}
+
+fn escaped(mut out: str, s: str, multiline: bool) {
+    let from: u64 = 0
+    let quotes: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        quotes = if b == '"' { quotes + 1 } else { 0 }
+        let as_is = if b == '"' { multiline && quotes <= 2 }
+            else if b == '\n' { multiline }
+            else { b >= 32 && b != 127 && b != '\\' }
+        if as_is { continue }
+        out.push(s[from..i])
+        from = i + 1
+        if b == '"' {
+            out.push("\\\"")
+            quotes = 0
+        }
+        else if b == '\\' { out.push("\\\\") }
+        else if b == '\n' { out.push("\\n") }
+        else if b == '\r' { out.push("\\r") }
+        else if b == '\t' { out.push("\\t") }
+        else if b == 8 { out.push("\\b") }
+        else if b == 12 { out.push("\\f") }
+        else {
+            let HEX = "0123456789ABCDEF"
+            out.push("\\u00")
+            let high = (b >> 4).to_u64()
+            let low = (b & 15).to_u64()
+            out.push(HEX[high..high + 1])
+            out.push(HEX[low..low + 1])
+        }
+    }
+    out.push(s[from..s.len()])
+}
+
+/// A TOML string value, quoted the way the `toml` crate picks.
+fn toml_string(s: str) -> str {
+    let m = metrics(s)
+    let out = ""
+    if !m.control && !m.backslash && m.double == 0 && !m.newline {
+        out.push("\"")
+        escaped(mut out, s, false)
+        out.push("\"")
+    } else if !m.control && m.single == 0 && !m.newline {
+        out = "'$s'"
+    } else if !m.control && !m.backslash && m.double <= 2 {
+        out.push("\"\"\"")
+        if m.newline { out.push("\n") }
+        escaped(mut out, s, true)
+        out.push("\"\"\"")
+    } else if !m.control && m.single <= 2 {
+        out.push("'''")
+        if m.newline { out.push("\n") }
+        out.push(s)
+        out.push("'''")
+    } else if m.newline {
+        out.push("\"\"\"\n")
+        escaped(mut out, s, true)
+        out.push("\"\"\"")
+    } else {
+        out.push("\"")
+        escaped(mut out, s, false)
+        out.push("\"")
+    }
+    out
+}
+
+fn toml_key(s: str) -> str {
+    if bare_key(s) { return s.clone() }
+    let m = metrics(s)
+    let control = m.control || m.newline
+    let out = ""
+    if !control && !m.backslash && m.double == 0 {
+        out = "\"$s\""
+    } else if !control && m.single == 0 {
+        out = "'$s'"
+    } else {
+        out.push("\"")
+        escaped(mut out, s, false)
+        out.push("\"")
+    }
+    out
+}
+
+fn lock_text(lock: Lock) -> str {
+    let out = "# Written by `paperlock lock`. Commit it; do not edit it by hand.\n"
+    if lock.figures.len() == 0 { out.push("[figure]\n") }
+    for i in 0..lock.figures.len() {
+        if i > 0 { out.push("\n") }
+        out.push("[figure.${toml_key(lock.figure_keys[i])}]\n")
+        out.push("figure_sha256 = ${toml_string(lock.figures[i].figure_sha256)}\n")
+        out.push("source_sha256 = ${toml_string(lock.figures[i].source_sha256)}\n")
+        if lock.figures[i].run is .Some(r) { out.push("run = ${toml_string(r)}\n") }
+    }
+    if lock.numbers.len() > 0 {
+        out.push("\n[number]\n")
+        for i in 0..lock.numbers.len() {
+            out.push("${toml_key(lock.number_keys[i])} = ${toml_string(lock.numbers[i])}\n")
+        }
+    }
+    out
+}
+
+fn empty_lock() -> Lock { Lock { figure_keys: [], figures: [], number_keys: [], numbers: [] } }
+
+fn parse_lock(text: str, what: str) -> Lock fails { Failure } {
+    let lock = empty_lock()
+    let top = table(what, parse_toml(what, text)?, ["figure", "number"])?
+    for section in top {
+        let .Table { entries } = section.value else { fail Failure { message: "$what: `${section.key}` must be a table" } }
+        for e in entries {
+            if section.key == "figure" {
+                let fields = table(what, e.value, ["figure_sha256", "source_sha256", "run"])?
+                let figure_sha256 = required_text(what, fields, "figure_sha256")?
+                let source_sha256 = required_text(what, fields, "source_sha256")?
+                let run = optional_text(what, fields, "run")?
+                let (i, _) = slot(lock.figure_keys, e.key)
+                put_at(mut lock.figure_keys, i, e.key.clone())
+                put_at(mut lock.figures, i, LockEntry { figure_sha256, source_sha256, run: move run })
+            } else {
+                let .Str { v } = e.value else { fail Failure { message: "$what: `${e.key}` must be a string" } }
+                let (i, _) = slot(lock.number_keys, e.key)
+                put_at(mut lock.number_keys, i, e.key.clone())
+                put_at(mut lock.numbers, i, v.clone())
+            }
+        }
+    }
+    lock
+}
+
+fn read_lock(root: str) -> Lock needs { std.sys.Fs } fails { Failure } {
+    let path = join(root, LOCK_FILE)
+    if !is_file(path) { return empty_lock() }
+    let text = read_text(path)?
+    parse_lock(text, LOCK_FILE)?
+}

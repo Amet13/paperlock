@@ -1,0 +1,129 @@
+/// `paperlock diff`: which bound numbers and figures changed since a git ref or an older lock.
+namespace paperlock
+
+/// One difference between two lock files.
+struct Change {
+    /// `number` or `figure`.
+    kind: str,
+    /// `changed`, `added` or `removed`.
+    change: str,
+    key: str,
+    old: Option<str>,
+    new: Option<str>,
+}
+
+fn no_ref(since: str) -> Failure {
+    Failure { message: "$since is not a lock file, and git has no $LOCK_FILE at that ref. Give a tag, branch or commit that has one (run `paperlock lock` and commit it), or the path of an older lock." }
+}
+
+fn old_lock(root: str, since: str) -> Lock needs { std.sys.Fs, std.sys.Process } fails { Failure } {
+    if is_file(since) {
+        let text = read_text(since)?
+        return parse_lock(text, since)?
+    }
+    let cmd = std.sys.command("git")
+    std.sys.arg(mut cmd, "-C")
+    std.sys.arg(mut cmd, root)
+    std.sys.arg(mut cmd, "show")
+    std.sys.arg(mut cmd, "$since:./$LOCK_FILE")
+    let text = ""
+    try {
+        let ran = std.sys.Process.run(cmd)?
+        if ran.status != (std.sys.Exit.Code { code: 0 }) { fail no_ref(since) }
+        text = ran.stdout.clone()
+    } catch {
+        std.sys.Nonzero { .. } => fail no_ref(since),
+        std.sys.IoError { kind, .. } => fail Failure { message: "cannot run git: ${std.sys.IoKind.message(kind)}" },
+        e => fail e,
+    }
+    parse_lock(text, since)?
+}
+
+fn compare(kind: str, old_keys: Vec<str>, old: Vec<str>, new_keys: Vec<str>, new: Vec<str>, old_same: Vec<str>, new_same: Vec<str>, mut out: Vec<Change>) {
+    for i in 0..old_keys.len() {
+        let key = old_keys[i].clone()
+        if index_of(new_keys, key) is .Some(j) {
+            if old_same[i] != new_same[j] {
+                out.push(Change { kind: kind.clone(), change: "changed", key, old: .Some(old[i].clone()), new: .Some(new[j].clone()) })
+            }
+        } else {
+            out.push(Change { kind: kind.clone(), change: "removed", key, old: .Some(old[i].clone()), new: .None })
+        }
+    }
+    for j in 0..new_keys.len() {
+        if index_of(old_keys, new_keys[j]).is_none() {
+            out.push(Change { kind: kind.clone(), change: "added", key: new_keys[j].clone(), old: .None, new: .Some(new[j].clone()) })
+        }
+    }
+}
+
+fn first8(s: str) -> str {
+    if s.len() >= 8 && std.text.is_char_boundary(s, 8) { sub(s, 0, 8) } else { s.clone() }
+}
+
+fn shown(e: LockEntry) -> str {
+    let run = ""
+    if e.run is .Some(r) { run = " run $r" }
+    "figure ${first8(e.figure_sha256)} results ${first8(e.source_sha256)}$run"
+}
+
+/// Everything in an entry, to tell whether it changed.
+fn whole(e: LockEntry) -> str {
+    let run = ""
+    if e.run is .Some(r) { run = "run $r" }
+    "${toml_string(e.figure_sha256)} ${toml_string(e.source_sha256)} $run"
+}
+
+/// Differences between two locks: numbers first, then figures.
+fn between(old: Lock, new: Lock) -> Vec<Change> {
+    let out: Vec<Change> = []
+    compare("number", old.number_keys, old.numbers, new.number_keys, new.numbers, old.numbers, new.numbers, mut out)
+    let old_shown: Vec<str> = []
+    let old_whole: Vec<str> = []
+    for i in 0..old.figures.len() {
+        old_shown.push(shown(old.figures[i]))
+        old_whole.push(whole(old.figures[i]))
+    }
+    let new_shown: Vec<str> = []
+    let new_whole: Vec<str> = []
+    for i in 0..new.figures.len() {
+        new_shown.push(shown(new.figures[i]))
+        new_whole.push(whole(new.figures[i]))
+    }
+    compare("figure", old.figure_keys, old_shown, new.figure_keys, new_shown, old_whole, new_whole, mut out)
+    out
+}
+
+/// Differences between the lock at `since` and the current `paperlock.lock` in `root`.
+fn changes_since(root: str, since: str) -> Vec<Change> needs { std.sys.Fs, std.sys.Process } fails { Failure } {
+    let old = old_lock(root, since)?
+    if !is_file(join(root, LOCK_FILE)) {
+        fail Failure { message: "No $LOCK_FILE here. Run `paperlock lock` first." }
+    }
+    between(old, read_lock(root)?)
+}
+
+fn print_changes(changes: Vec<Change>) needs { std.sys.Stdio } {
+    for c in changes {
+        let old = "-"
+        if c.old is .Some(v) { old = v.clone() }
+        let new = "-"
+        if c.new is .Some(v) { new = v.clone() }
+        out("${c.kind}  ${c.change}  ${c.key}: $old -> $new\n")
+    }
+    if changes.len() == 0 { out("No numbers or figures changed.\n") }
+}
+
+fn changes_json(changes: Vec<Change>) -> Json {
+    let items: Vec<Json> = []
+    for c in changes {
+        let old = Json.Null
+        if c.old is .Some(v) { old = jstr(v) }
+        let new = Json.Null
+        if c.new is .Some(v) { new = jstr(v) }
+        let keys: Vec<str> = ["kind", "change", "key", "old", "new"]
+        let vals: Vec<Json> = [jstr(c.kind), jstr(c.change), jstr(c.key), move old, move new]
+        items.push(object(move keys, move vals))
+    }
+    Json.Arr { items }
+}

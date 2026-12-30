@@ -1,0 +1,184 @@
+/// `paperlock.toml`: which result each key in the paper comes from.
+namespace paperlock
+
+/// One number the paper takes from a results file.
+pub struct Binding {
+    key: str,
+    /// Source file, relative to the project root.
+    source: str,
+    /// Dotted path inside the file, for example `test.accuracy` or `2.acc`.
+    path: str,
+    format: Format,
+    /// `mean_std`: `path` names a column and the paper shows `mean ± std` over its rows.
+    mean_std: bool,
+}
+
+/// A figure produced from a results file.
+pub struct Figure {
+    file: str,
+    source: str,
+    /// Optional dotted path inside `source` that holds the run id.
+    run: Option<str>,
+    /// Line of this entry in `paperlock.toml`.
+    line: u64,
+}
+
+pub struct Config {
+    /// The folder that holds `paperlock.toml`; sources are read from inside it.
+    root: str,
+    bindings: Vec<Binding>,
+    figures: Vec<Figure>,
+}
+
+fn bad_toml(what: str, message: str) -> str { "$what: $message" }
+
+fn parse_toml(what: str, text: str) -> toml.Value fails { Failure } {
+    try { toml.parse(text)? } catch {
+        e => fail Failure { message: "$what: TOML parse error at line ${e.line}, column ${e.col}: ${e.msg}" },
+    }
+}
+
+/// The entries of a table that may hold only the `known` keys.
+fn table(what: str, v: toml.Value, known: [str]) -> Vec<toml.Entry> fails { Failure } {
+    let .Table { entries } = v else { fail Failure { message: "$what: expected a table" } }
+    for e in entries {
+        let ok = false
+        for k in known {
+            if e.key == k { ok = true }
+        }
+        if !ok { fail Failure { message: "$what: unknown field `${e.key}`" } }
+    }
+    entries.clone()
+}
+
+fn optional_text(what: str, entries: Vec<toml.Entry>, key: str) -> Option<str> fails { Failure } {
+    for e in entries {
+        if e.key != key { continue }
+        let .Str { v } = e.value else { fail Failure { message: "$what: `$key` must be a string" } }
+        return .Some(v.clone())
+    }
+    .None
+}
+
+fn required_text(what: str, entries: Vec<toml.Entry>, key: str) -> str fails { Failure } {
+    let .Some(v) = optional_text(what, entries, key)? else { fail Failure { message: "$what: missing field `$key`" } }
+    v.clone()
+}
+
+/// A relative path with no `..`.
+fn stays_inside(p: str) -> bool {
+    if p.starts_with("/") { return false }
+    for part in components(p) {
+        if part == ".." { return false }
+    }
+    true
+}
+
+fn parse_config(root: str, text: str) -> Config fails { Failure } {
+    let what = "paperlock.toml"
+    let top = table(what, parse_toml(what, text)?, ["bind", "figure"])?
+    let binds: Vec<toml.Value> = []
+    let figs: Vec<toml.Value> = []
+    for e in top {
+        let .Array { items } = e.value else { fail Failure { message: "$what: `${e.key}` must be an array of tables" } }
+        if e.key == "bind" { binds = items.clone() } else { figs = items.clone() }
+    }
+    let bindings: Vec<Binding> = []
+    for item in binds {
+        let fields = table(what, item, ["key", "source", "path", "format", "stat"])?
+        let key = required_text(what, fields, "key")?
+        let source = required_text(what, fields, "source")?
+        let path = required_text(what, fields, "path")?
+        let format_text = optional_text(what, fields, "format")?
+        let stat = optional_text(what, fields, "stat")?
+        let bad_key = key.len() == 0
+        let i: u64 = 0
+        while i < key.len() {
+            let r = rune(key, i)
+            if is_space(r.c) || r.c == 123 || r.c == 125 || r.c == 92 || r.c == 37 { bad_key = true }
+            i = r.next
+        }
+        if bad_key {
+            fail Failure { message: "$what: key ${show(key)} must not be empty or contain spaces, braces, backslashes or %." }
+        }
+        for x in bindings {
+            if x.key == key { fail Failure { message: "$what: key ${show(key)} is bound twice. Keep one." } }
+        }
+        if !stays_inside(source) {
+            fail Failure { message: "$what: source ${show(source)} must be a relative path inside the project." }
+        }
+        let format = Format.Raw
+        if format_text is .Some(f) { format = parse_format(f)? }
+        let mean_std = false
+        if stat is .Some(s) {
+            if s != "mean_std" {
+                fail Failure { message: "$what: stat ${show(s)} is not known. Use \"mean_std\" or remove it." }
+            }
+            mean_std = true
+        }
+        bindings.push(Binding { key, source, path, format, mean_std })
+    }
+    let figures: Vec<Figure> = []
+    for item in figs {
+        let fields = table(what, item, ["file", "source", "run"])?
+        let file = required_text(what, fields, "file")?
+        let source = required_text(what, fields, "source")?
+        let run = optional_text(what, fields, "run")?
+        if file.len() == 0 || source.len() == 0 || !stays_inside(file) || !stays_inside(source) {
+            fail Failure { message: "$what: figure ${show(file)} and its source must be relative paths inside the project." }
+        }
+        for x in figures {
+            if same_path(x.file, file) { fail Failure { message: "$what: figure ${show(file)} is listed twice. Keep one." } }
+        }
+        let line: u64 = 1
+        let all = lines(text)
+        for i in 0..all.len() {
+            if all[i].contains(file) {
+                line = i + 1
+                break
+            }
+        }
+        figures.push(Figure { file, source, run: move run, line })
+    }
+    Config { root: root.clone(), bindings, figures }
+}
+
+fn same_path(a: str, b: str) -> bool {
+    let x = components(a)
+    let y = components(b)
+    if x.len() != y.len() { return false }
+    for i in 0..x.len() {
+        if x[i] != y[i] { return false }
+    }
+    true
+}
+
+/// The nearest folder at or above `start` (a real path) that holds `paperlock.toml`.
+fn project_root(start: str) -> Option<str> needs { std.sys.Fs } {
+    let d = start.clone()
+    while true {
+        if is_file(join(d, "paperlock.toml")) { return .Some(d) }
+        if d == "/" || d.len() == 0 { break }
+        d = parent(d)
+    }
+    .None
+}
+
+/// Reads `paperlock.toml` from `dir` or the nearest parent folder that has one.
+fn discover(dir: str) -> Config needs { std.sys.Fs } fails { Failure } {
+    let real = try { canonicalize(dir)? } catch {
+        e => fail Failure { message: "$dir: ${io_message(e)}" },
+    }
+    let .Some(root) = project_root(real) else {
+        fail Failure { message: "No paperlock.toml found. Create one next to your paper; see the README." }
+    }
+    let text = read_text(join(root, "paperlock.toml"))?
+    parse_config(root, text)?
+}
+
+fn binding(config: Config, key: str) -> Option<u64> {
+    for i in 0..config.bindings.len() {
+        if config.bindings[i].key == key { return .Some(i) }
+    }
+    .None
+}

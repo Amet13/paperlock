@@ -1,0 +1,209 @@
+/// Reading run exports from Weights & Biases and `MLflow` into one results file.
+namespace paperlock
+
+/// An object with its keys sorted.
+fn sorted(keys: [str], vals: Vec<Json>) -> Json {
+    let ks: Vec<str> = []
+    let vs: Vec<Json> = []
+    for i in 0..keys.len() { obj_put(mut ks, mut vs, keys[i], vals[i].clone()) }
+    Json.Obj { keys: ks, vals: vs }
+}
+
+fn num(s: str) -> Json {
+    if parse_float(s.trim()) is .Some(n) {
+        if is_finite(n) { return Json.Num { text: float_text(n) } }
+    }
+    jstr(s)
+}
+
+fn run_json(id: str, name: str, metrics: Json, params: Json) -> Json {
+    let vals: Vec<Json> = [jstr(id), metrics.clone(), jstr(name), params.clone()]
+    sorted(["id", "metrics", "name", "params"], vals)
+}
+
+fn export_json(source: str, move runs: Vec<Json>) -> Json {
+    let vals: Vec<Json> = [Json.Arr { items: move runs }, jstr(source)]
+    sorted(["runs", "source"], vals)
+}
+
+fn text_value(v: Option<Json>) -> str {
+    let .Some(j) = v else { return "" }
+    match j {
+        .Str { s } => s.clone(),
+        .Null => "",
+        _ => compact(j),
+    }
+}
+
+fn str_of(v: Json) -> str { if v is .Str { s } { s.clone() } else { "" } }
+
+fn empty_object() -> Json { Json.Obj { keys: [], vals: [] } }
+
+/// An `MLflow` `search_runs` CSV: `run_id`, `metrics.<name>`, `params.<name>`.
+fn mlflow_csv(rows: Vec<Json>) -> Json {
+    let runs: Vec<Json> = []
+    for row in rows {
+        let mk: Vec<str> = []
+        let mv: Vec<Json> = []
+        let pk: Vec<str> = []
+        let pv: Vec<Json> = []
+        if row is .Obj { keys, vals } {
+            for i in 0..keys.len() {
+                let s = str_of(vals[i])
+                if s.len() == 0 { continue }
+                if keys[i].starts_with("metrics.") {
+                    obj_put(mut mk, mut mv, tail(keys[i], 8), num(s))
+                } else if keys[i].starts_with("params.") {
+                    obj_put(mut pk, mut pv, tail(keys[i], 7), num(s))
+                }
+            }
+        }
+        let name = text_value(obj_get(row, "tags.mlflow.runName"))
+        runs.push(run_json(text_value(obj_get(row, "run_id")), name, Json.Obj { keys: mk, vals: mv }, Json.Obj { keys: pk, vals: pv }))
+    }
+    export_json("mlflow", move runs)
+}
+
+/// A Weights & Biases CSV export: `Name`/`ID` columns, every other numeric column is a metric.
+fn wandb_csv(rows: Vec<Json>) -> Json {
+    let runs: Vec<Json> = []
+    for row in rows {
+        let mk: Vec<str> = []
+        let mv: Vec<Json> = []
+        let pk: Vec<str> = []
+        let pv: Vec<Json> = []
+        if row is .Obj { keys, vals } {
+            for i in 0..keys.len() {
+                let s = str_of(vals[i])
+                if s.len() == 0 || keys[i] == "Name" || keys[i] == "ID" || keys[i] == "State" { continue }
+                let n = num(s)
+                if n is .Num { .. } {
+                    obj_put(mut mk, mut mv, keys[i], move n)
+                } else {
+                    obj_put(mut pk, mut pv, keys[i], move n)
+                }
+            }
+        }
+        runs.push(run_json(text_value(obj_get(row, "ID")), text_value(obj_get(row, "Name")), Json.Obj { keys: mk, vals: mv }, Json.Obj { keys: pk, vals: pv }))
+    }
+    export_json("wandb", move runs)
+}
+
+fn from_pairs(list: Option<Json>) -> Json {
+    let ks: Vec<str> = []
+    let vs: Vec<Json> = []
+    if list is .Some(l) {
+        if l is .Arr { items } {
+            for kv in items {
+                let .Some(k) = obj_get(kv, "key") else { continue }
+                let .Str { s } = k else { continue }
+                let .Some(v) = obj_get(kv, "value") else { continue }
+                obj_put(mut ks, mut vs, s, v.clone())
+            }
+        }
+    }
+    Json.Obj { keys: ks, vals: vs }
+}
+
+fn member(v: Option<Json>, key: str) -> Option<Json> {
+    if v is .Some(j) { return obj_get(j, key) }
+    .None
+}
+
+/// The `MLflow` REST `runs/search` or `runs/get` JSON.
+fn mlflow_json(v: Json) -> Option<Json> {
+    let list: Vec<Json> = []
+    let many = obj_get(v, "runs")
+    let have = false
+    if many is .Some(m) {
+        if m is .Arr { items } {
+            list = items.clone()
+            have = true
+        }
+    }
+    if !have {
+        let .Some(one) = obj_get(v, "run") else { return .None }
+        list.push(one.clone())
+    }
+    let runs: Vec<Json> = []
+    for r in list {
+        let info = obj_get(r, "info")
+        let data = obj_get(r, "data")
+        let id = member(info, "run_id")
+        if id.is_none() { id = member(info, "run_uuid") }
+        runs.push(run_json(text_value(id), text_value(member(info, "run_name")), from_pairs(member(data, "metrics")), from_pairs(member(data, "params"))))
+    }
+    .Some(export_json("mlflow", move runs))
+}
+
+fn object_or_empty(v: Option<Json>) -> Json {
+    if v is .Some(j) {
+        if j is .Obj { .. } { return j.clone() }
+    }
+    empty_object()
+}
+
+/// A W&B API run (`summary`, `config`), a list of them, or a bare `wandb-summary.json`.
+fn wandb_run(r: Json) -> Json {
+    let summary = obj_get(r, "summary")
+    let config = obj_get(r, "config")
+    let bare = summary.is_none() && config.is_none()
+    let values = if bare { object_or_empty(.Some(r.clone())) } else { object_or_empty(summary) }
+    let params = if bare { empty_object() } else { object_or_empty(config) }
+    // Internal keys such as `_runtime` and `_wandb` are not results.
+    let ks: Vec<str> = []
+    let vs: Vec<Json> = []
+    if values is .Obj { keys, vals } {
+        for i in 0..keys.len() {
+            if keys[i].starts_with("_") { continue }
+            ks.push(keys[i].clone())
+            vs.push(vals[i].clone())
+        }
+    }
+    run_json(text_value(obj_get(r, "id")), text_value(obj_get(r, "name")), Json.Obj { keys: ks, vals: vs }, params)
+}
+
+fn wandb_json(v: Json) -> Json {
+    let runs: Vec<Json> = []
+    if v is .Arr { items } {
+        for r in items { runs.push(wandb_run(r)) }
+    } else {
+        runs.push(wandb_run(v))
+    }
+    export_json("wandb", move runs)
+}
+
+/// Normalizes an export. `ext` is the file extension, `json` or `csv`.
+fn import_export(bytes: [u8], ext: str) -> Json fails { Failure } {
+    let kind = std.text.ascii_lower_str(ext)
+    if kind == "csv" {
+        let parsed = try { parse_csv(bytes)? } catch {
+            Failure { message } => fail Failure { message: "not valid CSV: $message" },
+        }
+        let rows: Vec<Json> = []
+        if parsed is .Arr { items } { rows = items.clone() }
+        let columns: Vec<str> = []
+        if rows.len() > 0 {
+            if rows[0] is .Obj { keys, .. } { columns = keys.clone() }
+        } else {
+            fail Failure { message: "the CSV has no data rows" }
+        }
+        let mlflow = false
+        let wandb = false
+        for k in columns {
+            if k == "run_id" || k.starts_with("metrics.") { mlflow = true }
+            if k == "Name" || k == "ID" { wandb = true }
+        }
+        if mlflow { return mlflow_csv(rows) }
+        if wandb { return wandb_csv(rows) }
+        fail Failure { message: "unrecognized CSV: expected an MLflow export (run_id, metrics.*) or a Weights & Biases export (Name, ID)" }
+    }
+    if kind == "json" {
+        let v = try { parse_json(bytes)? } catch {
+            Failure { message } => fail Failure { message: "not valid JSON: $message" },
+        }
+        if mlflow_json(v) is .Some(found) { return found.clone() }
+        return wandb_json(v)
+    }
+    fail Failure { message: "only .json and .csv exports are supported" }
+}

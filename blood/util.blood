@@ -1,0 +1,240 @@
+/// Small text and file helpers the other files share.
+namespace paperlock
+
+/// A byte range `start..end`.
+@derive(Copy)
+pub struct Span { start: u64, end: u64 }
+
+fn sub(s: str, a: u64, b: u64) -> str { s[a..b].clone() }
+
+fn tail(s: str, a: u64) -> str { s[a..s.len()].clone() }
+
+/// Whether `p` stands at byte `i` of `s`.
+fn at(s: str, i: u64, p: str) -> bool { std.text.matches_at(s, i, p) }
+
+fn find(s: str, from: u64, p: str) -> Option<u64> {
+    if from > s.len() { return .None }
+    let found = try { std.text.find_from(s, p, from)? }
+    if found is .Ok(i) { .Some(i) } else { .None }
+}
+
+fn has(s: str, p: str) -> bool { find(s, 0, p).is_some() }
+
+fn byte_at(s: str, i: u64) -> u8 { if i < s.len() { s.byte(i) } else { 0u8 } }
+
+/// The character that starts at byte `i`, and the byte after it.
+@derive(Copy)
+struct Rune { c: u32, next: u64 }
+
+fn rune(s: str, i: u64) -> Rune {
+    let b = s.byte(i)
+    let width: u64 = if b < 128 { 1 } else if b < 224 { 2 } else if b < 240 { 3 } else { 4 }
+    let c = if width == 1 { b.to_u32() } else if width == 2 { (b & 31).to_u32() } else if width == 3 { (b & 15).to_u32() } else { (b & 7).to_u32() }
+    for k in 1..width {
+        c = c * 64 + (s.byte(i + k) & 63).to_u32()
+    }
+    Rune { c, next: i + width }
+}
+
+/// The byte where the character that ends at `i` starts.
+fn before(s: str, i: u64) -> u64 {
+    let j = i - 1
+    while j > 0 && s.byte(j) >= 128 && s.byte(j) < 192 { j -= 1 }
+    j
+}
+
+fn is_space(c: u32) -> bool {
+    (c >= 9 && c <= 13) || c == 32 || c == 133 || c == 160 || c == 5760 || (c >= 8192 && c <= 8202)
+        || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288
+}
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+fn is_alpha(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+fn line_of(text: str, at: u64) -> u64 {
+    let n: u64 = 1
+    for i in 0..at {
+        if text.byte(i) == '\n' { n += 1 }
+    }
+    n
+}
+
+/// Replaces `span` of `s` with `with`.
+fn splice(s: str, span: Span, with: str) -> str {
+    let out = sub(s, 0, span.start)
+    out.push(with)
+    out.push(s[span.end..s.len()])
+    out
+}
+
+/// `s.split(sep)` for one ASCII byte.
+fn split(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) == sep {
+            out.push(sub(s, from, i))
+            from = i + 1
+        }
+    }
+    out.push(tail(s, from))
+    out
+}
+
+/// The lines of `s` without their `\n` or `\r\n`; a last empty line is not one.
+fn lines(s: str) -> Vec<str> {
+    let out = split(s, '\n')
+    if out[out.len() - 1].len() == 0 { let _ = try { out.pop()? } }
+    for l in mut out {
+        if l.ends_with("\r") { l = sub(l, 0, l.len() - 1) }
+    }
+    out
+}
+
+/// A path as reports show it: with `/`.
+pub fn slashed(path: str) -> str { path.replace("\\", "/") }
+
+fn parse_uint(s: str) -> Option<u64> {
+    let r: Option<u64> = try { std.num.parse_u64(s)? }
+    r
+}
+
+fn parse_float(s: str) -> Option<f64> {
+    let r = try { std.num.parse_f64(s)? }
+    if r is .Ok(n) { .Some(n) } else { .None }
+}
+
+fn is_finite(x: f64) -> bool { x - x == 0.0 }
+
+fn abs(x: f64) -> f64 { if x < 0.0 { 0.0 - x } else { x } }
+
+// ----- paths, the way Rust's `Path` treats them -----
+
+/// The components of a relative path. An absolute path starts with `/`.
+fn components(p: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if p.starts_with("/") { out.push("/") }
+    let parts = split(p, '/')
+    for i in 0..parts.len() {
+        if parts[i].len() == 0 { continue }
+        if parts[i] == "." && !(i == 0 && out.len() == 0) { continue }
+        out.push(parts[i].clone())
+    }
+    out
+}
+
+fn join(base: str, child: str) -> str {
+    if child.starts_with("/") || base.len() == 0 { return child.clone() }
+    let out = base.clone()
+    if !out.ends_with("/") { out.push("/") }
+    out.push(child)
+    out
+}
+
+/// `Path::parent`, with `""` for a bare name.
+fn parent(p: str) -> str {
+    let end = p.len()
+    while end > 1 && p.byte(end - 1) == '/' { end -= 1 }
+    let i = end
+    while i > 0 && p.byte(i - 1) != '/' { i -= 1 }
+    while i > 1 && p.byte(i - 1) == '/' { i -= 1 }
+    sub(p, 0, i)
+}
+
+fn file_name(p: str) -> str {
+    let parts = components(p)
+    if parts.len() == 0 { return "" }
+    let last = parts[parts.len() - 1].clone()
+    if last == ".." || last == "/" || last == "." { "" } else { last }
+}
+
+/// The extension of the file name, without the dot.
+fn extension(p: str) -> Option<str> {
+    let name = file_name(p)
+    if name.len() < 2 { return .None }
+    let i = name.len() - 1
+    while i > 0 {
+        if name.byte(i) == '.' { return .Some(tail(name, i + 1)) }
+        i -= 1
+    }
+    .None
+}
+
+fn stem(p: str) -> str {
+    let name = file_name(p)
+    if extension(p) is .Some(x) { sub(name, 0, name.len() - x.len() - 1) } else { name }
+}
+
+// ----- the file system -----
+
+/// The real path of an existing file or folder.
+fn canonicalize(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let real = std.sys.Fs.resolve(if path.len() == 0 { "." } else { path })?
+    let _ = std.sys.Fs.stat(real)?
+    real
+}
+
+/// What `path` is once links are followed.
+fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    if path.len() == 0 { return .None }
+    let r = try { std.sys.Fs.stat(canonicalize(path)?)?.kind }
+    if r is .Ok(k) { .Some(k) } else { .None }
+}
+
+fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    if kind_of(path) is .Some(k) { k == std.sys.FileKind.File } else { false }
+}
+
+fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    if kind_of(path) is .Some(k) { k == std.sys.FileKind.Dir } else { false }
+}
+
+fn exists(path: str) -> bool needs { std.sys.Fs } { kind_of(path).is_some() }
+
+/// The words for a file system error.
+fn io_message(e: std.sys.IoError) -> str {
+    match e.kind {
+        .NotFound => "No such file or directory (os error 2)",
+        .Denied => "Permission denied (os error 13)",
+        .NotDir => "Not a directory (os error 20)",
+        .IsDir => "Is a directory (os error 21)",
+        _ => std.sys.IoKind.message(e.kind),
+    }
+}
+
+fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Failure } {
+    try { std.sys.Fs.read(path)? } catch {
+        e => fail Failure { message: "$path: ${io_message(e)}" },
+    }
+}
+
+fn read_text(path: str) -> str needs { std.sys.Fs } fails { Failure } {
+    let bytes = read_bytes(path)?
+    try { std.text.from_utf8_slice(bytes)? } catch {
+        std.Malformed { .. } => fail Failure { message: "$path: stream did not contain valid UTF-8" },
+    }
+}
+
+fn write_text(path: str, text: str) needs { std.sys.Fs } fails { Failure } {
+    try { std.sys.write_text(path, text)? } catch {
+        e => fail Failure { message: "$path: ${io_message(e)}" },
+    }
+}
+
+/// Why the tool could not run.
+pub struct Failure { message: str }
+
+fn out(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(s) ?? ()
+}
+
+/// Inserts `x` at `i`, which is at most `v.len()`.
+fn put_at<T>(mut v: Vec<T>, i: u64, move x: T) {
+    v.push(move x)
+    let j = v.len() - 1
+    while j > i {
+        v.swap(j, j - 1)
+        j -= 1
+    }
+}

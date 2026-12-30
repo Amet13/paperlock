@@ -1,0 +1,507 @@
+/// Comparing the numbers in the paper with the results files.
+namespace paperlock
+
+/// Most files followed from one main file.
+const MAX_FILES: u64 = 1000
+
+@derive(Copy, Eq)
+pub enum Rule {
+    /// The paper's number differs from the result.
+    StaleNumber,
+    /// The key is not in `paperlock.toml`.
+    UnknownKey,
+    /// The result could not be read, so the number is neither confirmed nor refuted.
+    Unverifiable,
+    /// The results a figure was drawn from changed after the figure was recorded.
+    StaleFigure,
+    /// A figure listed in `paperlock.toml` does not exist.
+    MissingFigure,
+    /// A figure has no record, or the figure file changed since it was recorded.
+    UnlockedFigure,
+    /// The number is bound to one run out of several that differ only by seed.
+    SingleSeed,
+    /// A bold table cell is no longer the best of its column.
+    StaleBest,
+    /// An `\input` file could not be found, so its numbers were not checked.
+    UnreadFile,
+}
+
+fn severity(rule: Rule) -> str {
+    match rule {
+        .StaleNumber | .UnknownKey | .StaleFigure | .MissingFigure => "error",
+        .Unverifiable | .UnlockedFigure | .SingleSeed | .StaleBest | .UnreadFile => "warning",
+    }
+}
+
+fn fix_hint(rule: Rule) -> str {
+    match rule {
+        .StaleNumber => "Run `paperlock fix` to rewrite the number.",
+        .UnknownKey => "Add a [[bind]] for the key in paperlock.toml or remove the mark.",
+        .Unverifiable => "Check the source file and path in paperlock.toml.",
+        .StaleFigure => "Redraw the figure from the new results, then run `paperlock lock`.",
+        .MissingFigure => "Create the figure or fix its path in paperlock.toml.",
+        .UnlockedFigure => "Run `paperlock lock` to record the figure and its results.",
+        .SingleSeed => "Bind to an aggregate (mean over seeds) instead of one run.",
+        .StaleBest => "Bold the new best cell of the column instead.",
+        .UnreadFile => "Fix the path, or move paperlock.toml to a folder that holds both files.",
+    }
+}
+
+const DOCS_URL: str = "https://github.com/Amet13/paperlock#reference"
+
+fn rule_id(rule: Rule) -> str {
+    match rule {
+        .StaleNumber => "stale-number",
+        .UnknownKey => "unknown-key",
+        .Unverifiable => "unverifiable",
+        .StaleFigure => "stale-figure",
+        .MissingFigure => "missing-figure",
+        .UnlockedFigure => "unlocked-figure",
+        .SingleSeed => "single-seed",
+        .StaleBest => "stale-best",
+        .UnreadFile => "unread-file",
+    }
+}
+
+pub struct Finding {
+    file: str,
+    line: u64,
+    rule: Rule,
+    key: str,
+    /// What the paper has.
+    found: str,
+    /// What the results say (only for `stale-number`).
+    expected: Option<str>,
+    message: str,
+}
+
+fn finding_json(f: Finding) -> Json {
+    let keys: Vec<str> = ["tool", "file", "line", "rule", "severity", "fix_hint", "docs_url", "key", "found"]
+    let vals: Vec<Json> = [
+        jstr("paperlock"), jstr(slashed(f.file)), Json.Num { text: "${f.line}" }, jstr(rule_id(f.rule)),
+        jstr(severity(f.rule)), jstr(fix_hint(f.rule)), jstr(DOCS_URL), jstr(f.key), jstr(f.found),
+    ]
+    if f.expected is .Some(e) {
+        keys.push("expected")
+        vals.push(jstr(e))
+    }
+    keys.push("message")
+    vals.push(jstr(f.message))
+    object(move keys, move vals)
+}
+
+/// An include that could not be followed.
+struct Unread { file: str, include: Include }
+
+/// The files to scan, and the includes that could not be followed.
+struct Files { read: Vec<str>, unread: Vec<Unread>, seen: Set<str> }
+
+fn unread_findings(files: Files, mut into: Vec<Finding>) {
+    for u in files.unread {
+        let name = u.include.name.clone()
+        if u.include.dir is .Some(dir) {
+            let d = dir.clone()
+            while d.ends_with("/") { d = sub(d, 0, d.len() - 1) }
+            name = "$d/${u.include.name}"
+        }
+        into.push(Finding {
+            file: u.file.clone(), line: u.include.line, rule: Rule.UnreadFile, key: "", found: name.clone(),
+            expected: .None,
+            message: "$name was not found in the project, so the numbers in it were not checked.",
+        })
+    }
+}
+
+/// The files to scan: a file and everything it includes, or every `.tex` file in a folder.
+/// `project` is the folder of `paperlock.toml`; includes stay inside it.
+fn collect_files(project: str, inputs: Vec<str>) -> Files needs { std.sys.Fs } fails { Failure } {
+    let files = Files { read: [], unread: [], seen: Set.new() }
+    for input in inputs {
+        if is_dir(input) {
+            walk(input, mut files)?
+        } else if is_file(input) {
+            follow(input, project, parent(input), mut files)?
+        } else {
+            fail Failure { message: "$input does not exist. Give a .tex file or a folder." }
+        }
+    }
+    files
+}
+
+fn add_file(path: str, mut files: Files) -> bool needs { std.sys.Fs } fails { Failure } {
+    let real = try { canonicalize(path)? } catch {
+        e => fail Failure { message: "$path: ${io_message(e)}" },
+    }
+    if !files.seen.insert(real.clone()) { return false }
+    if files.read.len() >= MAX_FILES {
+        fail Failure { message: "More than $MAX_FILES files. Give a smaller folder." }
+    }
+    files.read.push(path.clone())
+    true
+}
+
+fn follow(file: str, project: str, root: str, mut files: Files) needs { std.sys.Fs } fails { Failure } {
+    if !add_file(file, mut files)? { return }
+    let text = read_text(file)?
+    for include in includes(text) {
+        let found = resolve_include(project, root, parent(file), include)
+        if found is .Some(p) {
+            follow(p, project, root, mut files)?
+        } else if may_hold_marks(include) {
+            let dir: Option<str> = .None
+            if include.dir is .Some(d) { dir = .Some(d.clone()) }
+            files.unread.push(Unread { file: file.clone(), include: Include { name: include.name.clone(), dir: move dir, line: include.line } })
+        }
+    }
+}
+
+fn walk(dir: str, mut files: Files) needs { std.sys.Fs } fails { Failure } {
+    let entries = try { std.sys.Fs.list(dir)? } catch {
+        e => fail Failure { message: "$dir: ${io_message(e)}" },
+    }
+    for e in entries {
+        let path = join(dir, e.name)
+        if e.kind == std.sys.FileKind.Dir {
+            if !e.name.starts_with(".") && e.name != "target" && e.name != "node_modules" {
+                walk(path, mut files)?
+            }
+        } else if e.kind == std.sys.FileKind.File {
+            if extension(path) is .Some(x) {
+                if std.text.ascii_lower_str(x) == "tex" { let _ = add_file(path, mut files)? }
+            }
+        }
+    }
+}
+
+const FONTS: [str; 10] = [
+    "\\textbf{", "\\mathbf{", "\\boldsymbol{", "\\bm{", "\\underline{", "\\emph{", "\\textit{",
+    "\\mathrm{", "\\num{", "\\bfseries",
+]
+
+/// Ignores what does not change the number a reader sees: spaces, `$`, `\%`, `\,`, braces and
+/// font commands. `\pm` equals `±` and `−` (U+2212) equals `-`.
+fn normalize(s: str) -> str {
+    let t = s.replace("\\%", "").replace("\\,", "").replace("\\pm", "±").replace("−", "-")
+    for font in FONTS { t = t.replace(font, "") }
+    let out = ""
+    let i: u64 = 0
+    while i < t.len() {
+        let r = rune(t, i)
+        // `$`, `%`, `{`, `}`
+        if !is_space(r.c) && r.c != 36 && r.c != 37 && r.c != 123 && r.c != 125 { out.push(t[i..r.next]) }
+        i = r.next
+    }
+    out
+}
+
+fn value_parts(s: str) -> Option<Vec<f64>> {
+    let out: Vec<f64> = []
+    for part in normalize(s).split("±") {
+        let .Some(x) = parse_float(ungrouped(part)) else { return .None }
+        if !is_finite(x) { return .None }
+        out.push(x)
+    }
+    .Some(out)
+}
+
+/// Whether two texts are the same numbers, written differently.
+fn same_number(expected: str, found: str) -> bool {
+    let .Some(a) = value_parts(expected) else { return false }
+    let .Some(b) = value_parts(found) else { return false }
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if !(abs(a[i] - b[i]) <= 0.0000000000000002220446049250313 * max_f(abs(a[i]), abs(b[i]))) { return false }
+    }
+    true
+}
+
+fn all_digits(t: str) -> bool {
+    if t.len() == 0 { return false }
+    for i in 0..t.len() {
+        if !is_digit(t.byte(i)) { return false }
+    }
+    true
+}
+
+/// `1,234,567.5` without its thousands separators; anything else as it is.
+fn ungrouped(s: str) -> str {
+    let whole = if find(s, 0, ".") is .Some(p) { sub(s, 0, p) } else { s.clone() }
+    let a: u64 = 0
+    while a < whole.len() && whole.byte(a) == '-' { a += 1 }
+    let groups = split(tail(whole, a), ',')
+    if !(all_digits(groups[0]) && groups[0].len() <= 3) { return s.clone() }
+    for i in 1..groups.len() {
+        if !(groups[i].len() == 3 && all_digits(groups[i])) { return s.clone() }
+    }
+    s.replace(",", "")
+}
+
+/// `value` with its number (or the two of `mean ± std`) replaced and everything around it kept.
+/// When it is not clear what to replace, `expected` and the trailing percent sign.
+fn rewrite(value: str, expected: str) -> str {
+    let new = expected.split(" ± ")
+    let old: Vec<Span> = []
+    let start: Option<u64> = .None
+    let i: u64 = 0
+    while i <= value.len() {
+        let c: u32 = 32
+        let next = i + 1
+        if i < value.len() {
+            let r = rune(value, i)
+            c = r.c
+            next = r.next
+        }
+        // digits, `.`, and a leading `-` or `−`
+        let part = (c >= 48 && c <= 57) || c == 46 || (start.is_none() && (c == 45 || c == 8722))
+        if part {
+            if start.is_none() { start = .Some(i) }
+        } else if start is .Some(s) {
+            old.push(Span { start: s, end: i })
+            start = .None
+        }
+        i = next
+    }
+    if old.len() == new.len() {
+        let out = value.clone()
+        let k = old.len()
+        while k > 0 {
+            k -= 1
+            out = splice(out, old[k], new[k])
+        }
+        if normalize(out) == normalize(expected) { return out }
+    }
+    let trimmed = value.trim_end()
+    let percent = if trimmed.ends_with("\\%") { "\\%" } else if trimmed.ends_with("%") { "%" } else { "" }
+    let out = expected.clone()
+    out.push(percent)
+    out
+}
+
+enum Verdict {
+    Ok,
+    Stale { expected: str },
+    Unknown { why: str },
+    NoKey,
+}
+
+/// True when `path` is `runs.N...` and another run in the export has the same name, or the
+/// same params apart from seeds.
+fn is_one_of_several_seeds(data: Json, path: str) -> bool {
+    let parts = split(path, '.')
+    if parts.len() < 2 || parts[0] != "runs" { return false }
+    let .Some(i) = parse_uint(parts[1]) else { return false }
+    let .Some(runs) = obj_get(data, "runs") else { return false }
+    let .Arr { items } = runs else { return false }
+    if i >= items.len() { return false }
+    let name = text_of(obj_get(items[i], "name"))
+    let params = without_seeds(items[i])
+    for j in 0..items.len() {
+        if j == i { continue }
+        if name.len() > 0 && text_of(obj_get(items[j], "name")) == name { return true }
+        if params.len() > 0 && without_seeds(items[j]) == params { return true }
+    }
+    false
+}
+
+fn text_of(v: Option<Json>) -> str {
+    if v is .Some(j) {
+        if j is .Str { s } { return s.clone() }
+    }
+    ""
+}
+
+/// The params of a run without its seeds, as one line of JSON; `""` when there are none.
+fn without_seeds(run: Json) -> str {
+    let out = ""
+    let .Some(params) = obj_get(run, "params") else { return out }
+    if params is .Obj { keys, vals } {
+        for i in 0..keys.len() {
+            if std.text.ascii_lower_str(keys[i]).contains("seed") { continue }
+            quote(mut out, keys[i])
+            out.push(":")
+            write_json(mut out, vals[i], false, 0)
+            out.push(",")
+        }
+    }
+    out
+}
+
+/// A results file, read once.
+enum Loaded {
+    Data { json: Json },
+    Broken { why: str },
+}
+
+struct Results { paths: Vec<str>, files: Vec<Loaded> }
+
+fn source_path(config: Config, b: u64) -> str { join(config.root, config.bindings[b].source) }
+
+/// Reads the source of `key`, if it is bound and not read yet.
+fn want(config: Config, key: str, mut results: Results) needs { std.sys.Fs } {
+    let .Some(b) = binding(config, key) else { return }
+    let path = source_path(config, b)
+    for p in results.paths {
+        if p == path { return }
+    }
+    let loaded = try { load(path)? }
+    match loaded {
+        .Ok(json) => results.files.push(Loaded.Data { json: json.clone() }),
+        .Err(e) => results.files.push(Loaded.Broken { why: e.message.clone() }),
+    }
+    results.paths.push(path)
+}
+
+fn loaded_at(results: Results, path: str) -> u64 {
+    for i in 0..results.paths.len() {
+        if results.paths[i] == path { return i }
+    }
+    results.paths.len()
+}
+
+/// A message when the mark is bound to one run out of several seeds.
+fn seed_note(config: Config, results: Results, mark: Mark) -> Option<str> {
+    let .Some(b) = binding(config, mark.key) else { return .None }
+    let at = loaded_at(results, source_path(config, b))
+    if results.files[at] is .Data { json } {
+        let path = config.bindings[b].path.clone()
+        if is_one_of_several_seeds(json, path) {
+            return .Some("\\pl{${mark.key}} is bound to one run ($path) but the results hold other runs that differ only by seed. Bind to a mean over seeds, or the number may be best-of-N.")
+        }
+    }
+    .None
+}
+
+/// The number a bound key has in the results, if it can be read as one.
+fn bound_number(config: Config, results: Results, key: str) -> Option<f64> {
+    let .Some(b) = binding(config, key) else { return .None }
+    let at = loaded_at(results, source_path(config, b))
+    if results.files[at] is .Data { json } {
+        let found: Option<f64> = try { number(lookup(json, config.bindings[b].path)?)? }
+        return found
+    }
+    .None
+}
+
+/// What the paper should print for binding `b`.
+fn expected_text(config: Config, b: u64, data: Json) -> str fails { Failure } {
+    let source = config.bindings[b].source.clone()
+    let path = config.bindings[b].path.clone()
+    let format = config.bindings[b].format
+    let at = "$source at ${show(path)}"
+    if config.bindings[b].mean_std {
+        return try {
+            let col = column(data, path)?
+            render_mean_std(format, col)?
+        } catch {
+            Failure { message } => fail Failure { message: "$at: $message" },
+        }
+    }
+    let v = try { lookup(data, path)? } catch {
+        Failure { message } => fail Failure { message: "$source: $message" },
+    }
+    try { render(format, v)? } catch {
+        Failure { message } => fail Failure { message: "$at: $message" },
+    }
+}
+
+fn judge(config: Config, results: Results, mark: Mark) -> Verdict {
+    let .Some(b) = binding(config, mark.key) else { return Verdict.NoKey }
+    let at = loaded_at(results, source_path(config, b))
+    match results.files[at] {
+        .Broken { why } => Verdict.Unknown { why: why.clone() },
+        .Data { json } => {
+            let rendered = try { expected_text(config, b, json)? }
+            match rendered {
+                .Err(e) => Verdict.Unknown { why: e.message.clone() },
+                .Ok(expected) => {
+                    if normalize(expected) == normalize(mark.value) || same_number(expected, mark.value) {
+                        Verdict.Ok
+                    } else {
+                        Verdict.Stale { expected: expected.clone() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn check_files(config: Config, files: Vec<str>) -> Vec<Finding> needs { std.sys.Fs } fails { Failure } {
+    let results = Results { paths: [], files: [] }
+    let found: Vec<Finding> = []
+    for file in files {
+        let text = read_text(file)?
+        let in_file = marks(text)
+        for m in in_file { want(config, m.key, mut results) }
+        for s in (stale_best(text, in_file) { k => bound_number(config, results, k) }) {
+            found.push(Finding {
+                file: file.clone(), line: in_file[s.mark].line, rule: Rule.StaleBest, key: in_file[s.mark].key.clone(),
+                found: in_file[s.mark].value.clone(), expected: .None, message: s.message.clone(),
+            })
+        }
+        for mark in in_file {
+            if seed_note(config, results, mark) is .Some(message) {
+                found.push(Finding {
+                    file: file.clone(), line: mark.line, rule: Rule.SingleSeed, key: mark.key.clone(),
+                    found: mark.value.clone(), expected: .None, message: message.clone(),
+                })
+            }
+            let rule = Rule.StaleNumber
+            let expected: Option<str> = .None
+            let message = ""
+            match judge(config, results, mark) {
+                .Ok => { continue }
+                .Stale { expected: e } => {
+                    expected = .Some(e.clone())
+                    message = "\\pl{${mark.key}} says ${mark.value} but the results say $e. Run `paperlock fix`."
+                }
+                .Unknown { why } => {
+                    rule = Rule.Unverifiable
+                    message = "Cannot check \\pl{${mark.key}}: $why."
+                }
+                .NoKey => {
+                    rule = Rule.UnknownKey
+                    message = "\\pl{${mark.key}} has no [[bind]] in paperlock.toml. Add one or remove the mark."
+                }
+            }
+            found.push(Finding {
+                file: file.clone(), line: mark.line, rule, key: mark.key.clone(), found: mark.value.clone(),
+                expected: move expected, message,
+            })
+        }
+    }
+    found
+}
+
+/// How many `\pl` marks the files hold.
+fn count_marks(files: Vec<str>) -> u64 needs { std.sys.Fs } fails { Failure } {
+    let n: u64 = 0
+    for file in files { n += marks(read_text(file)?).len() }
+    n
+}
+
+/// Rewrites every stale number in place. Returns how many were changed.
+fn fix_files(config: Config, files: Vec<str>) -> u64 needs { std.sys.Fs } fails { Failure } {
+    let results = Results { paths: [], files: [] }
+    let changed: u64 = 0
+    for file in files {
+        let text = read_text(file)?
+        let spans: Vec<Span> = []
+        let new: Vec<str> = []
+        for mark in marks(text) {
+            want(config, mark.key, mut results)
+            if judge(config, results, mark) is .Stale { expected } {
+                spans.push(mark.value_span)
+                new.push(rewrite(mark.value, expected))
+            }
+        }
+        if spans.len() == 0 { continue }
+        changed += spans.len()
+        let k = spans.len()
+        while k > 0 {
+            k -= 1
+            text = splice(text, spans[k], new[k])
+        }
+        write_text(file, text)?
+    }
+    changed
+}

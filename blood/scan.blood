@@ -1,0 +1,181 @@
+/// Finding `\pl{key}{value}` marks and `\input` lines in LaTeX source.
+namespace paperlock
+
+/// One `\pl{key}{value}` in the source.
+pub struct Mark {
+    key: str,
+    value: str,
+    /// 1-based line of the `\pl`.
+    line: u64,
+    /// Byte range of `value` inside the file text.
+    value_span: Span,
+}
+
+/// Counts lines forwards, so that a file with many marks is read once.
+struct LineCount { at: u64, line: u64 }
+
+fn LineCount.to(mut c: LineCount, text: str, at: u64) -> u64 {
+    for i in c.at..at {
+        if text.byte(i) == '\n' { c.line += 1 }
+    }
+    c.at = at
+    c.line
+}
+
+@derive(Copy)
+struct Command { at: u64, end: u64 }
+
+/// Start and end of every command `\name` in masked text.
+fn commands(code: str) -> Vec<Command> {
+    let out: Vec<Command> = []
+    let from: u64 = 0
+    while find(code, from, "\\") is .Some(at) {
+        let name = command_name(code, at + 1)
+        if name.len() == 0 {
+            // `\\` and `\%` are two characters: the second one starts nothing.
+            from = if at + 1 < code.len() { rune(code, at + 1).next } else { at + 1 }
+            continue
+        }
+        from = at + 1 + name.len()
+        out.push(Command { at, end: from })
+    }
+    out
+}
+
+/// The `{...}` group after `at`. Like TeX, spaces and one line break may come first.
+fn argument(code: str, at: u64) -> Option<Span> {
+    if at > code.len() { return .None }
+    let i = at
+    let breaks: u64 = 0
+    while i < code.len() {
+        let r = rune(code, i)
+        if !is_space(r.c) { break }
+        if r.c == 10 { breaks += 1 }
+        i = r.next
+    }
+    if breaks > 1 { return .None }
+    group(code, i)
+}
+
+pub fn marks(text: str) -> Vec<Mark> {
+    let code = mask(text)
+    let out: Vec<Mark> = []
+    let lines_seen = LineCount { at: 0, line: 1 }
+    for c in commands(code) {
+        if code[c.at + 1..c.end] != "pl" { continue }
+        let .Some(key) = argument(code, c.end) else { continue }
+        let .Some(value) = argument(code, key.end + 1) else { continue }
+        let name = sub(text, key.start, key.end)
+        // `\newcommand{\x}[1]{\pl{#1}{2}}` defines a mark; it is not one.
+        if name.contains("#") { continue }
+        out.push(Mark { key: name.trim(), value: sub(text, value.start, value.end), line: lines_seen.to(text, c.at), value_span: value })
+    }
+    out
+}
+
+/// A command that pulls in another `.tex` file.
+pub struct Include {
+    name: str,
+    /// The folder argument of `\import{folder}{name}` and its relatives.
+    dir: Option<str>,
+    line: u64,
+}
+
+fn unquote(s: str) -> str {
+    let t = s.trim()
+    let a: u64 = 0
+    let b = t.len()
+    while a < b && t.byte(a) == '"' { a += 1 }
+    while b > a && t.byte(b - 1) == '"' { b -= 1 }
+    sub(t, a, b)
+}
+
+/// `\input{a}`, `\input a`, `\include{a}`, `\subfile{a}` and `\import{dir}{a}` outside comments.
+pub fn includes(text: str) -> Vec<Include> {
+    let code = mask(text)
+    let found: Vec<Include> = []
+    let lines_seen = LineCount { at: 0, line: 1 }
+    for c in commands(code) {
+        let command = sub(code, c.at + 1, c.end)
+        let one = command == "input" || command == "include" || command == "subfile" || command == "subfileinclude"
+        let two = command == "import" || command == "subimport" || command == "inputfrom"
+            || command == "subinputfrom" || command == "includefrom" || command == "subincludefrom"
+        if !one && !two { continue }
+        let dir: Option<str> = .None
+        let name = ""
+        if two {
+            let end = c.end + if at(code, c.end, "*") { 1 } else { 0 }
+            let .Some(d) = argument(code, end) else { continue }
+            let .Some(n) = argument(code, d.end + 1) else { continue }
+            dir = .Some(unquote(sub(code, d.start, d.end)))
+            name = unquote(sub(code, n.start, n.end))
+        } else if argument(code, c.end) is .Some(n) {
+            name = unquote(sub(code, n.start, n.end))
+        } else {
+            // The TeX form: `\input name`, up to a space.
+            let i = c.end
+            if !(byte_at(code, i) == ' ' || byte_at(code, i) == '\t') { continue }
+            i += 1
+            while byte_at(code, i) == ' ' { i += 1 }
+            let stop = i
+            while stop < code.len() {
+                let r = rune(code, stop)
+                if is_space(r.c) || r.c == 92 || r.c == 123 || r.c == 125 { break }
+                stop = r.next
+            }
+            name = sub(code, i, stop)
+        }
+        // `#1` is a parameter in a macro definition, not a file.
+        if name.len() > 0 && !name.contains("#") {
+            found.push(Include { name, dir: move dir, line: lines_seen.to(text, c.at) })
+        }
+    }
+    found
+}
+
+/// Finds an included file next to the main file (`root`) or next to the file that names it
+/// (`here`). A path with `..` must stay inside `project`.
+pub fn resolve_include(project: str, root: str, here: str, include: Include) -> Option<str> needs { std.sys.Fs } {
+    let folder = if include.dir is .Some(d) { d.clone() } else { "" }
+    let rel = ""
+    let climbs = false
+    for part in components(join(folder, include.name)) {
+        if part == "." { continue }
+        if part == "/" { return .None }
+        if part == ".." { climbs = true }
+        rel = join(rel, part)
+    }
+    // `with_tex` of an empty path is `.tex`.
+    let with_tex = rel.clone()
+    with_tex.push(".tex")
+    for dir in [root.clone(), here.clone()] {
+        for candidate in [join(dir, rel), join(dir, with_tex)] {
+            if !is_file(candidate) { continue }
+            if !climbs { return .Some(candidate.clone()) }
+            let real = try { canonicalize(candidate)? }
+            let base = try { canonicalize(project)? }
+            if real is .Ok(p) {
+                if base is .Ok(b) {
+                    if is_under(p, b) { return .Some(candidate.clone()) }
+                }
+            }
+        }
+    }
+    .None
+}
+
+fn is_under(path: str, dir: str) -> bool {
+    if path == dir { return true }
+    let prefix = dir.clone()
+    if !prefix.ends_with("/") { prefix.push("/") }
+    path.starts_with(prefix)
+}
+
+/// Whether an included file that was not found could hold marks. Generated files (`.bbl`,
+/// `.pgf`) and files of the TeX distribution cannot.
+pub fn may_hold_marks(include: Include) -> bool {
+    let tex = true
+    if extension(include.name) is .Some(x) { tex = std.text.ascii_lower_str(x) == "tex" || x.contains(" ") }
+    let s = stem(include.name)
+    tex && !(s == "glyphtounicode" || s == "binhex" || s == "pdfcolorstack" || s == "xy" || s == "epsf")
+}

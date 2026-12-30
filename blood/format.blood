@@ -1,0 +1,99 @@
+/// How a result is printed in the paper.
+namespace paperlock
+
+@derive(Copy, Eq)
+pub enum Format {
+    /// The value as the file has it.
+    Raw,
+    /// A whole number (rounded).
+    Int,
+    /// `fixed:N`: N decimals.
+    Fixed { n: u64 },
+    /// `percent:N`: the value times 100, N decimals, no percent sign.
+    Percent { n: u64 },
+}
+
+fn digits_of(t: str) -> Option<u64> {
+    let u = if t.starts_with("+") { tail(t, 1) } else { t.clone() }
+    let .Some(n) = parse_uint(u) else { return .None }
+    if n <= 12 { .Some(n) } else { .None }
+}
+
+fn parse_format(s: str) -> Format fails { Failure } {
+    if s == "raw" { return Format.Raw }
+    if s == "int" { return Format.Int }
+    if s.starts_with("fixed:") {
+        if digits_of(tail(s, 6)) is .Some(n) { return Format.Fixed { n } }
+    }
+    if s.starts_with("percent:") {
+        if digits_of(tail(s, 8)) is .Some(n) { return Format.Percent { n } }
+    }
+    fail Failure { message: "Unknown format ${show(s)}. Use raw, int, fixed:N or percent:N (N from 0 to 12)." }
+}
+
+fn format_name(f: Format) -> str {
+    match f {
+        .Raw => "raw",
+        .Int => "int",
+        .Fixed { n } => "fixed:$n",
+        .Percent { n } => "percent:$n",
+    }
+}
+
+fn fixed(x: f64, n: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, n) }
+
+/// Prints `value`, or says why it cannot be printed in this format.
+fn render(format: Format, value: Json) -> str fails { Failure } {
+    if format == Format.Raw {
+        return match value {
+            .Str { s } => s.clone(),
+            .Num { text } => text.clone(),
+            .Bool { b } => if b { "true" } else { "false" },
+            _ => fail Failure { message: "the value is not a number, string or boolean" },
+        }
+    }
+    let x = number(value)?
+    if !is_finite(x) { fail Failure { message: "the value is not a finite number" } }
+    match format {
+        .Int => fixed(x, 0),
+        .Fixed { n } => fixed(x, n),
+        .Percent { n } => fixed(x * 100.0, n),
+        .Raw => "",
+    }
+}
+
+/// Prints `mean ± std` (sample standard deviation) of `values`, both in this format.
+fn render_mean_std(format: Format, values: Vec<Json>) -> str fails { Failure } {
+    if values.len() < 2 { fail Failure { message: "mean_std needs at least 2 values" } }
+    let xs: Vec<f64> = []
+    for v in values { xs.push(number(v)?) }
+    let n = xs.len().to_f64()
+    let sum = 0.0f64
+    for x in xs { sum = sum + x }
+    let mean = sum / n
+    let squares = 0.0f64
+    for x in xs { squares = squares + (x - mean) * (x - mean) }
+    let deviation = std.f64.sqrt(squares / (n - 1.0))
+    let left = render(format, number_json(mean))?
+    let right = render(format, number_json(deviation))?
+    "$left ± $right"
+}
+
+/// `Value::from(f64)`: a number that is not finite becomes null.
+fn number_json(x: f64) -> Json {
+    if is_finite(x) { Json.Num { text: float_text(x) } } else { Json.Null }
+}
+
+fn number(value: Json) -> f64 fails { Failure } {
+    match value {
+        .Num { text } => {
+            let .Some(x) = parse_float(text) else { fail Failure { message: "the number is out of range" } }
+            x
+        }
+        .Str { s } => {
+            let .Some(x) = parse_float(s.trim()) else { fail Failure { message: "${show(s)} is not a number" } }
+            x
+        }
+        _ => fail Failure { message: "the value is not a number" },
+    }
+}

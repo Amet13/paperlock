@@ -1,0 +1,129 @@
+/// Figure binding: record each figure with the results it was drawn from, and report a figure
+/// whose results changed afterwards.
+namespace paperlock
+
+fn sha256(path: str) -> str needs { std.sys.Fs } fails { Failure } {
+    let bytes = read_bytes(path)?
+    let digest = std.crypto.sha256(bytes)
+    let HEX = "0123456789abcdef"
+    let out = ""
+    for i in 0..32 {
+        let high = (digest[i] >> 4).to_u64()
+        let low = (digest[i] & 15).to_u64()
+        out.push(HEX[high..high + 1])
+        out.push(HEX[low..low + 1])
+    }
+    out
+}
+
+fn short(hash: str) -> str { if hash.len() >= 12 { sub(hash, 0, 12) } else { hash.clone() } }
+
+fn run_id(config: Config, i: u64) -> Option<str> needs { std.sys.Fs } fails { Failure } {
+    let .Some(path) = config.figures[i].run else { return .None }
+    let source = config.figures[i].source.clone()
+    let data = load(join(config.root, source))?
+    let v = try { lookup(data, path)? } catch {
+        Failure { message } => fail Failure { message: "$source: $message" },
+    }
+    if v is .Str { s } { return .Some(s.clone()) }
+    .Some(compact(v))
+}
+
+fn entry(config: Config, i: u64) -> LockEntry needs { std.sys.Fs } fails { Failure } {
+    let figure_sha256 = sha256(join(config.root, config.figures[i].file))?
+    let source_sha256 = sha256(join(config.root, config.figures[i].source))?
+    let run = run_id(config, i)?
+    LockEntry { figure_sha256, source_sha256, run: move run }
+}
+
+/// Records every listed figure and every marked number. Returns how many figures were written.
+fn write_lock(config: Config, files: Vec<str>) -> u64 needs { std.sys.Fs } fails { Failure } {
+    let lock = empty_lock()
+    for file in files {
+        for mark in marks(read_text(file)?) {
+            let (i, found) = slot(lock.number_keys, mark.key)
+            if !found {
+                put_at(mut lock.number_keys, i, mark.key.clone())
+                put_at(mut lock.numbers, i, "")
+            }
+            if lock.numbers[i].len() == 0 {
+                lock.numbers[i] = mark.value.clone()
+            } else {
+                let seen = false
+                for v in lock.numbers[i].split(" | ") {
+                    if v == mark.value { seen = true }
+                }
+                if !seen {
+                    let joined = lock.numbers[i].clone()
+                    joined.push(" | ")
+                    joined.push(mark.value)
+                    lock.numbers[i] = joined
+                }
+            }
+        }
+    }
+    for f in 0..config.figures.len() {
+        let name = slashed(config.figures[f].file)
+        let e = entry(config, f)?
+        let (i, found) = slot(lock.figure_keys, name)
+        if found {
+            lock.figures[i] = move e
+        } else {
+            put_at(mut lock.figure_keys, i, name)
+            put_at(mut lock.figures, i, move e)
+        }
+    }
+    write_text(join(config.root, LOCK_FILE), lock_text(lock))?
+    lock.figures.len()
+}
+
+fn figure_finding(line: u64, rule: Rule, name: str, found: str, expected: Option<str>, message: str) -> Finding {
+    let want: Option<str> = .None
+    if expected is .Some(e) { want = .Some(e.clone()) }
+    Finding { file: "paperlock.toml", line, rule, key: name.clone(), found: found.clone(), expected: move want, message: message.clone() }
+}
+
+/// Compares every listed figure with its record.
+fn check_figures(config: Config) -> Vec<Finding> needs { std.sys.Fs } fails { Failure } {
+    let lock = read_lock(config.root)?
+    let found: Vec<Finding> = []
+    for f in 0..config.figures.len() {
+        let name = slashed(config.figures[f].file)
+        let line = config.figures[f].line
+        if !is_file(join(config.root, config.figures[f].file)) {
+            found.push(figure_finding(line, Rule.MissingFigure, name, "", .None, "Figure $name does not exist."))
+            continue
+        }
+        let result = try { entry(config, f)? }
+        match result {
+            .Err(why) => found.push(figure_finding(line, Rule.Unverifiable, name, "", .None, "Cannot check figure $name: ${why.message}.")),
+            .Ok(now) => {
+                let .Some(at) = index_of(lock.figure_keys, name) else {
+                    found.push(figure_finding(line, Rule.UnlockedFigure, name, short(now.figure_sha256), .None, "Figure $name has no record in $LOCK_FILE."))
+                    continue
+                }
+                let old_source = lock.figures[at].source_sha256.clone()
+                let old_figure = lock.figures[at].figure_sha256.clone()
+                let old_run: Option<str> = .None
+                if lock.figures[at].run is .Some(r) { old_run = .Some(r.clone()) }
+                let new_run: Option<str> = .None
+                if now.run is .Some(r) { new_run = .Some(r.clone()) }
+                if old_source != now.source_sha256 || old_run != new_run {
+                    let note = ""
+                    if old_run is .Some(a) {
+                        if new_run is .Some(b) {
+                            if a != b { note = " (run $a became run $b)" }
+                        }
+                    }
+                    let source = config.figures[f].source.clone()
+                    found.push(figure_finding(line, Rule.StaleFigure, name, short(old_source), .Some(short(now.source_sha256)),
+                        "Figure $name was drawn from $source before it changed$note. Redraw it, then run `paperlock lock`."))
+                } else if old_figure != now.figure_sha256 {
+                    found.push(figure_finding(line, Rule.UnlockedFigure, name, short(now.figure_sha256), .Some(short(old_figure)),
+                        "Figure $name changed since it was recorded in $LOCK_FILE."))
+                }
+            }
+        }
+    }
+    found
+}

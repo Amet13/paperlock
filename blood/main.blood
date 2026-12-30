@@ -1,0 +1,318 @@
+/// paperlock: check that the numbers written in a LaTeX paper match the latest results.
+namespace paperlock
+
+const STY: str = "% paperlock: \\pl{key}{value} prints value. paperlock checks it against your results.\n\\newcommand{\\pl}[2]{#2}\n"
+
+/// What one subcommand takes.
+struct Shape {
+    usage: str,
+    /// Flags without a value.
+    switches: Vec<str>,
+    /// Options that take a value.
+    valued: Vec<str>,
+    /// Names of the positional arguments, as clap shows them; `...` marks a repeated one.
+    positionals: Vec<str>,
+    required: u64,
+}
+
+struct Args {
+    switches: Vec<str>,
+    option_names: Vec<str>,
+    option_values: Vec<str>,
+    positionals: Vec<str>,
+}
+
+fn shape(name: str) -> Option<Shape> {
+    let s = Shape { usage: "paperlock $name", switches: [], valued: [], positionals: [], required: 0 }
+    if name == "check" {
+        s = Shape { usage: "paperlock check [OPTIONS] [PATHS]...", switches: ["--json"], valued: ["--sarif <FILE>", "--fail-on <FAIL_ON>"], positionals: ["[PATHS]..."], required: 0 }
+    } else if name == "lock" {
+        s = Shape { usage: "paperlock lock [PATH]", switches: [], valued: [], positionals: ["[PATH]"], required: 0 }
+    } else if name == "diff" {
+        s = Shape { usage: "paperlock diff <SINCE> [PATH]", switches: ["--json", "--fail-on-change"], valued: [], positionals: ["<SINCE>", "[PATH]"], required: 1 }
+    } else if name == "import" {
+        s = Shape { usage: "paperlock import [OPTIONS] <FILE>", switches: [], valued: ["--out <FILE>"], positionals: ["<FILE>"], required: 1 }
+    } else if name == "bind" {
+        s = Shape { usage: "paperlock bind <PAPER> <RESULTS>...", switches: ["--apply"], valued: [], positionals: ["<PAPER>", "<RESULTS>..."], required: 2 }
+    } else if name == "fix" {
+        s = Shape { usage: "paperlock fix [PATHS]...", switches: [], valued: [], positionals: ["[PATHS]..."], required: 0 }
+    } else if name != "sty" {
+        return .None
+    }
+    .Some(s)
+}
+
+/// How a run ends before doing any work: the text, and where it goes.
+struct Stop { text: str, code: u8 }
+
+fn usage_error(message: str, usage: str) -> Stop {
+    let text = "error: $message\n\n"
+    if usage.len() > 0 { text.push("Usage: $usage\n\n") }
+    text.push("For more information, try '--help'.\n")
+    Stop { text, code: 2u8 }
+}
+
+fn parse_args(name: str, s: Shape, rest: Vec<str>) -> Args fails { Stop } {
+    let parsed = Args { switches: [], option_names: [], option_values: [], positionals: [] }
+    let only_positionals = false
+    let i: u64 = 0
+    while i < rest.len() {
+        let a = rest[i].clone()
+        i += 1
+        if !only_positionals && a == "--" {
+            only_positionals = true
+            continue
+        }
+        if !only_positionals && a.len() > 1 && a.starts_with("-") {
+            if a == "--help" { fail Stop { text: long_help(name), code: 0u8 } }
+            if a == "-h" { fail Stop { text: short_help(name), code: 0u8 } }
+            let flag = a.clone()
+            let value: Option<str> = .None
+            if find(a, 0, "=") is .Some(p) {
+                flag = sub(a, 0, p)
+                value = .Some(tail(a, p + 1))
+            }
+            let valued: Option<str> = .None
+            for v in s.valued {
+                if split(v, ' ')[0] == flag { valued = .Some(v.clone()) }
+            }
+            if valued is .Some(full) {
+                if value.is_none() {
+                    if i >= rest.len() || (rest[i].len() > 1 && rest[i].starts_with("-")) {
+                        let choices = if flag == "--fail-on" { "\n  [possible values: warning, error, never]" } else { "" }
+                        fail usage_error("a value is required for '$full' but none was supplied$choices", "")
+                    }
+                    value = .Some(rest[i].clone())
+                    i += 1
+                }
+                for seen in parsed.option_names {
+                    if seen == flag { fail usage_error("the argument '$full' cannot be used multiple times", s.usage) }
+                }
+                if value is .Some(v) {
+                    if flag == "--fail-on" && !(v == "warning" || v == "error" || v == "never") {
+                        fail Stop { text: "error: invalid value '$v' for '$full'\n  [possible values: warning, error, never]\n\nFor more information, try '--help'.\n", code: 2u8 }
+                    }
+                    parsed.option_names.push(flag)
+                    parsed.option_values.push(v.clone())
+                }
+                continue
+            }
+            if value.is_none() && s.switches.contains(flag) {
+                if parsed.switches.contains(flag) { fail usage_error("the argument '$flag' cannot be used multiple times", s.usage) }
+                parsed.switches.push(flag)
+                continue
+            }
+            let tip = if s.positionals.len() > 0 { "\n\n  tip: to pass '$a' as a value, use '-- $a'" } else { "" }
+            fail usage_error("unexpected argument '$flag' found$tip", s.usage)
+        }
+        let repeats = s.positionals.len() > 0 && s.positionals[s.positionals.len() - 1].ends_with("...")
+        if parsed.positionals.len() >= s.positionals.len() && !repeats {
+            fail usage_error("unexpected argument '$a' found", s.usage)
+        }
+        parsed.positionals.push(a)
+    }
+    if parsed.positionals.len() < s.required {
+        let missing = "the following required arguments were not provided:"
+        for k in parsed.positionals.len()..s.required {
+            missing.push("\n  ")
+            missing.push(s.positionals[k])
+        }
+        // clap's usage here names what was given, then every positional.
+        let usage = "paperlock $name"
+        for flag in parsed.switches {
+            usage.push(" ")
+            usage.push(flag)
+        }
+        for flag in parsed.option_names {
+            for v in s.valued {
+                if split(v, ' ')[0] == flag {
+                    usage.push(" ")
+                    usage.push(v)
+                }
+            }
+        }
+        for p in s.positionals {
+            usage.push(" ")
+            usage.push(p)
+        }
+        fail usage_error(missing, usage)
+    }
+    parsed
+}
+
+fn option_value(args: Args, name: str) -> Option<str> {
+    for i in 0..args.option_names.len() {
+        if args.option_names[i] == name { return .Some(args.option_values[i].clone()) }
+    }
+    .None
+}
+
+struct Setup { config: Config, files: Files }
+
+fn setup(given: Vec<str>) -> Setup needs { std.sys.Fs } fails { Failure } {
+    let paths = given.clone()
+    if paths.len() == 0 { paths.push(".") }
+    let dir = if is_dir(paths[0]) { paths[0].clone() } else { parent(paths[0]) }
+    if dir.len() == 0 { dir = "." }
+    for p in paths {
+        if !exists(p) { fail Failure { message: "$p does not exist. Give a .tex file or a folder." } }
+    }
+    let config = discover(dir)?
+    let files = collect_files(config.root, paths)?
+    Setup { config, files }
+}
+
+fn print_text(findings: Vec<Finding>, mark_count: u64) needs { std.sys.Stdio } {
+    for f in findings {
+        out("${slashed(f.file)}:${f.line}  ${rule_id(f.rule)}  ${f.message}\n")
+    }
+    if mark_count == 0 {
+        out("Nothing was checked: no \\pl{key}{value} marks found. Wrap a number in one; see the README.\n")
+    } else if findings.len() == 0 {
+        out("Every number matches the results ($mark_count checked).\n")
+    }
+}
+
+fn run_check(args: Args) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let s = setup(args.positionals)?
+    let findings = check_files(s.config, s.files.read)?
+    unread_findings(s.files, mut findings)
+    let mark_count = count_marks(s.files.read)?
+    for f in check_figures(s.config)? {
+        findings.push(Finding {
+            file: f.file.clone(), line: f.line, rule: f.rule, key: f.key.clone(), found: f.found.clone(),
+            expected: f.expected.clone(), message: f.message.clone(),
+        })
+    }
+    if option_value(args, "--sarif") is .Some(p) {
+        let text = pretty(sarif_log(findings))
+        text.push("\n")
+        write_text(p, text)?
+    }
+    if args.switches.contains("--json") {
+        let items: Vec<Json> = []
+        for f in findings { items.push(finding_json(f)) }
+        out("${pretty(Json.Arr { items })}\n")
+    } else {
+        print_text(findings, mark_count)
+    }
+    let fail_on = option_value(args, "--fail-on") ?? "warning"
+    let failing = false
+    if fail_on == "warning" {
+        failing = findings.len() > 0
+    } else if fail_on == "error" {
+        for f in findings {
+            if severity(f.rule) == "error" { failing = true }
+        }
+    }
+    if failing { 1u8 } else { 0u8 }
+}
+
+fn run_command(name: str, args: Args) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { Failure } {
+    if name == "sty" {
+        out(STY)
+        return 0u8
+    }
+    if name == "lock" {
+        let dir = if args.positionals.len() > 0 { args.positionals[0].clone() } else { "." }
+        let config = discover(dir)?
+        let inputs: Vec<str> = [config.root.clone()]
+        let files = collect_files(config.root, inputs)?
+        let n = write_lock(config, files.read)?
+        out("Recorded $n figure(s) in $LOCK_FILE.\n")
+        return 0u8
+    }
+    if name == "bind" {
+        let paper = args.positionals[0].clone()
+        let results: Vec<str> = []
+        for i in 1..args.positionals.len() { results.push(args.positionals[i].clone()) }
+        let plan = make_plan(paper, results)?
+        out(plan.report)
+        let writes = args.switches.contains("--apply")
+        if writes { apply_plan(plan)? }
+        let verb = if writes { "Wrapped" } else { "Would wrap" }
+        let hint = if writes || plan.wrapped == 0 { "" } else { " Run again with --apply to write this." }
+        out("$verb ${plan.wrapped} number(s); left ${plan.ambiguous} ambiguous.$hint\n")
+        return 0u8
+    }
+    if name == "diff" {
+        let since = args.positionals[0].clone()
+        let dir = if args.positionals.len() > 1 { args.positionals[1].clone() } else { "." }
+        let config = discover(dir)?
+        let changes = changes_since(config.root, since)?
+        if args.switches.contains("--json") {
+            out("${pretty(changes_json(changes))}\n")
+        } else {
+            print_changes(changes)
+        }
+        return if args.switches.contains("--fail-on-change") && changes.len() > 0 { 1u8 } else { 0u8 }
+    }
+    if name == "import" {
+        let file = args.positionals[0].clone()
+        let bytes = read_bytes(file)?
+        let ext = extension(file) ?? ""
+        let v = try { import_export(bytes, ext)? } catch {
+            Failure { message } => fail Failure { message: "$file: $message" },
+        }
+        let text = pretty(v)
+        if option_value(args, "--out") is .Some(p) {
+            text.push("\n")
+            write_text(p, text)?
+            out("Wrote $p.\n")
+        } else {
+            out("$text\n")
+        }
+        return 0u8
+    }
+    if name == "fix" {
+        let s = setup(args.positionals)?
+        let n = fix_files(s.config, s.files.read)?
+        out("Updated $n number(s).\n")
+        let left = check_files(s.config, s.files.read)?
+        unread_findings(s.files, mut left)
+        print_text(left, count_marks(s.files.read)?)
+        return if left.len() == 0 { 0u8 } else { 1u8 }
+    }
+    run_check(args)?
+}
+
+fn dispatch(argv: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { Stop, Failure } {
+    if argv.len() == 0 {
+        std.sys.Stdio.eprintln(top_help().trim_end())
+        return 2u8
+    }
+    let name = argv[0].clone()
+    if name == "--help" || name == "-h" { fail Stop { text: top_help(), code: 0u8 } }
+    if name == "--version" || name == "-V" { fail Stop { text: "paperlock $VERSION\n", code: 0u8 } }
+    if name == "help" {
+        if argv.len() == 1 { fail Stop { text: top_help(), code: 0u8 } }
+        let other = argv[1].clone()
+        if other != "help" && shape(other).is_none() { fail usage_error("unrecognized subcommand '$other'", "paperlock <COMMAND>") }
+        fail Stop { text: long_help(other), code: 0u8 }
+    }
+    if name.starts_with("-") { fail usage_error("unexpected argument '$name' found", "paperlock <COMMAND>") }
+    let .Some(s) = shape(name) else { fail usage_error("unrecognized subcommand '$name'", "paperlock <COMMAND>") }
+    let rest: Vec<str> = []
+    for i in 1..argv.len() { rest.push(argv[i].clone()) }
+    let args = parse_args(name, s, rest)?
+    run_command(name, args)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { dispatch(std.os.args())? } catch {
+            Stop { text, code } => {
+                if code == 0 {
+                    out(text)
+                } else {
+                    std.sys.Stdio.eprintln(text.trim_end())
+                }
+                code
+            }
+            Failure { message } => {
+                std.sys.Stdio.eprintln("paperlock: $message")
+                2u8
+            }
+        }
+    }
+}

@@ -1,0 +1,46 @@
+/// SARIF 2.1.0 output, so findings appear as GitHub code-scanning annotations.
+namespace paperlock
+
+const VERSION: str = "0.6.1"
+
+fn one(key: str, move v: Json) -> Json {
+    let keys: Vec<str> = [key.clone()]
+    let vals: Vec<Json> = [move v]
+    object(move keys, move vals)
+}
+
+fn array(move items: Vec<Json>) -> Json { Json.Arr { items: move items } }
+
+/// Builds the SARIF log for a list of findings.
+fn sarif_log(findings: Vec<Finding>) -> Json {
+    let ids: Vec<str> = []
+    let used: Vec<Rule> = []
+    for f in findings {
+        let id = rule_id(f.rule)
+        let (i, found) = slot(ids, id)
+        if !found {
+            put_at(mut ids, i, id)
+            put_at(mut used, i, f.rule)
+        }
+    }
+    let rules: Vec<Json> = []
+    for i in 0..ids.len() {
+        let rule = used[i]
+        let vals: Vec<Json> = [jstr(ids[i]), jstr(DOCS_URL), one("text", jstr(fix_hint(rule))), one("text", jstr(fix_hint(rule)))]
+        rules.push(sorted(["id", "helpUri", "help", "shortDescription"], vals))
+    }
+    let results: Vec<Json> = []
+    for f in findings {
+        let physical: Vec<Json> = [one("uri", jstr(slashed(f.file))), one("startLine", Json.Num { text: "${f.line}" })]
+        let location = one("physicalLocation", sorted(["artifactLocation", "region"], physical))
+        let locations: Vec<Json> = [move location]
+        let vals: Vec<Json> = [jstr(rule_id(f.rule)), jstr(severity(f.rule)), one("text", jstr(f.message)), array(move locations)]
+        results.push(sorted(["ruleId", "level", "message", "locations"], vals))
+    }
+    let driver: Vec<Json> = [jstr("paperlock"), jstr("https://github.com/Amet13/paperlock"), jstr(VERSION), array(move rules)]
+    let tool = one("driver", sorted(["name", "informationUri", "version", "rules"], driver))
+    let run: Vec<Json> = [move tool, array(move results)]
+    let runs: Vec<Json> = [sorted(["tool", "results"], run)]
+    let top: Vec<Json> = [jstr("https://json.schemastore.org/sarif-2.1.0.json"), jstr("2.1.0"), array(move runs)]
+    sorted(["$$schema", "version", "runs"], top)
+}
