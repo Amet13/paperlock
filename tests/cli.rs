@@ -633,3 +633,29 @@ fn bind_leaves_markup_years_and_ambiguous_numbers_alone() {
         String::from_utf8_lossy(&check.stdout)
     );
 }
+
+#[test]
+fn bind_refuses_a_file_with_no_document_and_writes_nothing() {
+    let body = "We reach 63.2.\n";
+    let d = project(body, "", r#"{"base": 63.2}"#);
+    let out = paperlock(d.path(), &["bind", "main.tex", "r.json", "--apply"]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("has no \\begin{document}"), "{err}");
+    assert_eq!(fs::read_to_string(d.path().join("main.tex")).unwrap(), body);
+}
+
+#[test]
+fn bind_keys_use_the_whole_path_when_the_last_name_repeats() {
+    let d = project(
+        "\\documentclass{article}\n\\begin{document}\n82.3 and 83.1.\n\\end{document}\n",
+        "",
+        r#"{"vit_b": {"ln": 82.3}, "vit_l": {"ln": 83.1}}"#,
+    );
+    paperlock(d.path(), &["bind", "main.tex", "r.json", "--apply"]);
+    let tex = fs::read_to_string(d.path().join("main.tex")).unwrap();
+    assert!(
+        tex.contains("\\pl{vit-b-ln}{82.3} and \\pl{vit-l-ln}{83.1}"),
+        "{tex}"
+    );
+}

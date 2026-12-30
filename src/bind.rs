@@ -438,8 +438,8 @@ fn slug(s: &str) -> String {
         .to_lowercase()
 }
 
-/// A short key that says what the number is and is not taken yet.
-fn new_key(entry: &Entry, taken: &BTreeSet<String>) -> String {
+/// The row and the last name of the path: the shortest key that could say what a number is.
+fn short_key(entry: &Entry) -> String {
     let parts: Vec<&str> = entry.origin.path.split('.').collect();
     let last = parts
         .iter()
@@ -454,8 +454,20 @@ fn new_key(entry: &Entry, taken: &BTreeSet<String>) -> String {
     if base.is_empty() {
         base = "value".into();
     }
+    base
+}
+
+/// A key that says what the number is and is not taken yet. When `shared`, another result has
+/// the same short key, so the whole path is tried first: `vit-b-ln`, not `ln`.
+fn new_key(entry: &Entry, shared: bool, taken: &BTreeSet<String>) -> String {
+    let base = short_key(entry);
     let long = slug(&entry.origin.path);
-    [base.clone(), long]
+    let order = if shared {
+        [long, base.clone()]
+    } else {
+        [base.clone(), long]
+    };
+    order
         .into_iter()
         .chain((2..=taken.len() + 2).map(|i| format!("{base}-{i}")))
         .find(|k| !k.is_empty() && !taken.contains(k))
@@ -482,7 +494,12 @@ impl Binder {
         if let Some(k) = self.bound.get(&id) {
             return k.clone();
         }
-        let key = new_key(entry, &self.keys);
+        let short = short_key(entry);
+        let shared = self
+            .entries
+            .iter()
+            .any(|e| e.origin != entry.origin && short_key(e) == short);
+        let key = new_key(entry, shared, &self.keys);
         let _ = write!(
             self.added,
             "\n[[bind]]\nkey = {}\nsource = {}\npath = {}\nformat = {}\n",
@@ -569,8 +586,9 @@ impl Binder {
     }
 }
 
-/// Adds the definition of `\pl` to the preamble when no file of the paper has one.
-fn define(texts: &[(PathBuf, String)], new: &mut [Option<String>], report: &mut String) {
+/// Adds the definition of `\pl` to the preamble when no file of the paper has one. `false` when
+/// there is no preamble to add it to.
+fn define(texts: &[(PathBuf, String)], new: &mut [Option<String>], report: &mut String) -> bool {
     let defined = texts.iter().any(|(_, t)| {
         let code = mask(t);
         // `\def\plotsize` does not define `\pl`.
@@ -584,7 +602,7 @@ fn define(texts: &[(PathBuf, String)], new: &mut [Option<String>], report: &mut 
             || bare("\\newcommand\\pl")
     });
     if defined {
-        return;
+        return true;
     }
     for ((file, text), new) in texts.iter().zip(new) {
         let current = new.as_ref().unwrap_or(text);
@@ -593,9 +611,10 @@ fn define(texts: &[(PathBuf, String)], new: &mut [Option<String>], report: &mut 
             with.insert_str(at, DEFINITION);
             *new = Some(with);
             let _ = write!(report, "{}\n+ {DEFINITION}", slashed(file));
-            return;
+            return true;
         }
     }
+    false
 }
 
 /// Proposes marks for the numbers in `paper` (and what it includes) that are in `results`.
@@ -668,8 +687,12 @@ pub fn plan(paper: &Path, results: &[PathBuf]) -> Result<Plan, String> {
     for (file, text) in &texts {
         new.push(binder.file(file, text, &mut plan));
     }
-    if plan.wrapped > 0 {
-        define(&texts, &mut new, &mut plan.report);
+    // Marks without a definition of `\pl` would stop the paper from compiling.
+    if plan.wrapped > 0 && !define(&texts, &mut new, &mut plan.report) {
+        return Err(format!(
+            "{} has no \\begin{{document}}, so \\pl cannot be defined. Give bind the main .tex file.",
+            paper.display()
+        ));
     }
     plan.files = texts
         .into_iter()
