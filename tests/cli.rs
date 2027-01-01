@@ -659,3 +659,16 @@ fn bind_keys_use_the_whole_path_when_the_last_name_repeats() {
         "{tex}"
     );
 }
+
+#[test]
+fn bind_sees_pl_defined_in_a_style_the_paper_loads() {
+    let main = "\\documentclass{article}\n\\usepackage{amsmath, macros}\n\\begin{document}\nWe reach 63.2.\n\\end{document}\n";
+    let d = project(main, "", r#"{"base": 63.2}"#);
+    fs::write(d.path().join("macros.sty"), "\\RequirePackage[x]{inner}\n").unwrap();
+    fs::write(d.path().join("inner.sty"), "\\newcommand{\\pl}[2]{#2}\n").unwrap();
+    let out = paperlock(d.path(), &["bind", "main.tex", "r.json", "--apply"]);
+    assert_eq!(out.status.code(), Some(0));
+    let tex = fs::read_to_string(d.path().join("main.tex")).unwrap();
+    assert!(tex.contains("\\pl{base}{63.2}"), "{tex}");
+    assert!(!tex.contains("\\newcommand"), "{tex}");
+}

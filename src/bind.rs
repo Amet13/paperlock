@@ -586,21 +586,69 @@ impl Binder {
     }
 }
 
+/// The project's own styles and classes that the paper loads, directly or through each other.
+fn local_styles(texts: &[(PathBuf, String)], here: &Path, root: &Path) -> Vec<String> {
+    let mut queue: Vec<String> = texts.iter().map(|(_, t)| mask(t)).collect();
+    let mut seen = BTreeSet::new();
+    let mut found = Vec::new();
+    while let Some(code) = queue.pop() {
+        for (command, extension) in [
+            ("\\usepackage", "sty"),
+            ("\\RequirePackage", "sty"),
+            ("\\documentclass", "cls"),
+        ] {
+            for (at, _) in code.match_indices(command) {
+                let mut rest = code[at + command.len()..].trim_start();
+                if rest.starts_with('[') {
+                    rest = rest.split_once(']').map_or("", |(_, r)| r.trim_start());
+                }
+                let Some((names, _)) = rest.strip_prefix('{').and_then(|r| r.split_once('}'))
+                else {
+                    continue;
+                };
+                for name in names.split(',') {
+                    let file = here.join(format!("{}.{extension}", name.trim()));
+                    let Ok(file) = file.canonicalize() else {
+                        continue;
+                    };
+                    if file.starts_with(root)
+                        && seen.insert(file.clone())
+                        && let Ok(text) = std::fs::read_to_string(&file)
+                    {
+                        found.push(mask(&text));
+                        queue.push(mask(&text));
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
 /// Adds the definition of `\pl` to the preamble when no file of the paper has one. `false` when
 /// there is no preamble to add it to.
-fn define(texts: &[(PathBuf, String)], new: &mut [Option<String>], report: &mut String) -> bool {
-    let defined = texts.iter().any(|(_, t)| {
-        let code = mask(t);
-        // `\def\plotsize` does not define `\pl`.
-        let bare = |d: &str| {
-            code.match_indices(d)
-                .any(|(at, _)| !code[at + d.len()..].starts_with(|c: char| c.is_ascii_alphabetic()))
-        };
-        code.contains("{\\pl}")
-            || code.contains("{paperlock}")
-            || bare("\\def\\pl")
-            || bare("\\newcommand\\pl")
-    });
+fn define(
+    texts: &[(PathBuf, String)],
+    styles: &[String],
+    new: &mut [Option<String>],
+    report: &mut String,
+) -> bool {
+    let defined = texts
+        .iter()
+        .map(|(_, t)| mask(t))
+        .chain(styles.iter().cloned())
+        .any(|code| {
+            // `\def\plotsize` does not define `\pl`.
+            let bare = |d: &str| {
+                code.match_indices(d).any(|(at, _)| {
+                    !code[at + d.len()..].starts_with(|c: char| c.is_ascii_alphabetic())
+                })
+            };
+            code.contains("{\\pl}")
+                || code.contains("{paperlock}")
+                || bare("\\def\\pl")
+                || bare("\\newcommand\\pl")
+        });
     if defined {
         return true;
     }
@@ -688,7 +736,8 @@ pub fn plan(paper: &Path, results: &[PathBuf]) -> Result<Plan, String> {
         new.push(binder.file(file, text, &mut plan));
     }
     // Marks without a definition of `\pl` would stop the paper from compiling.
-    if plan.wrapped > 0 && !define(&texts, &mut new, &mut plan.report) {
+    let styles = local_styles(&texts, &start, &binder.config.root);
+    if plan.wrapped > 0 && !define(&texts, &styles, &mut new, &mut plan.report) {
         return Err(format!(
             "{} has no \\begin{{document}}, so \\pl cannot be defined. Give bind the main .tex file.",
             paper.display()

@@ -31,7 +31,7 @@ coding agent:
 - **No guessing**: when a tool cannot tell, it says "unknown" and why. It never invents a verdict.
 - **Fixed rules, no model**: a model may write your paper; it never decides a check.
 - **Plain config files** in the project root (`overfull.yml`, `paperlock.toml`), safe to commit.
-- **One GitHub Action each**, same inputs (`path`, `main`, `json`), same failure rule.
+- **One GitHub Action each**; its inputs are listed in that repository's `action.yml`.
 
 ## One flow
 
