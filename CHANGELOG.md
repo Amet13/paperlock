@@ -4,6 +4,8 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+## 0.6.2 - 2027-01-01
+
 ### Fixed
 
 - `paperlock bind` stops when the file it is given has no `\begin{document}`; before, it wrapped the numbers without defining `\pl`, and the paper no longer compiled.
