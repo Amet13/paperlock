@@ -672,3 +672,22 @@ fn bind_sees_pl_defined_in_a_style_the_paper_loads() {
     assert!(tex.contains("\\pl{base}{63.2}"), "{tex}");
     assert!(!tex.contains("\\newcommand"), "{tex}");
 }
+
+#[test]
+fn bind_lists_a_repeated_ambiguous_value_once() {
+    let body = format!(
+        "\\documentclass{{article}}\n\\begin{{document}}\n{}0.25 and 0.25.\n\\end{{document}}\n",
+        "0.25.\n".repeat(5)
+    );
+    let d = project(&body, "", r#"{"a": 0.25, "b": 0.25}"#);
+    let out = paperlock(d.path(), &["bind", "main.tex", "r.json"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text.matches("is ambiguous").count(), 1, "{text}");
+    assert!(
+        text.contains(
+            "main.tex:3  0.25 is ambiguous: a in r.json, b in r.json (7 times; also main.tex:4, main.tex:5, main.tex:6 and 2 more lines)"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("left 7 ambiguous"), "{text}");
+}

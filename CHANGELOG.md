@@ -4,6 +4,10 @@ All notable changes to paperlock. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+### Changed
+
+- `paperlock bind` lists each number it leaves alone once, with how often it appears and the first places, instead of one line per place (#93).
+
 ## 0.6.2 - 2027-01-01
 
 ### Fixed
