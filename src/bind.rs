@@ -484,9 +484,61 @@ struct Binder {
     keys: BTreeSet<String>,
     bound: BTreeMap<(Origin, String), String>,
     added: String,
+    skipped: Vec<Skipped>,
+}
+
+/// A number left alone, once for all the places that have it.
+struct Skipped {
+    why: String,
+    /// `file:line`, without repeats.
+    places: Vec<String>,
+    times: usize,
 }
 
 impl Binder {
+    fn skip(&mut self, why: String, at: String) {
+        let i = self.skipped.iter().position(|s| s.why == why);
+        let i = i.unwrap_or_else(|| {
+            self.skipped.push(Skipped {
+                why,
+                places: Vec::new(),
+                times: 0,
+            });
+            self.skipped.len() - 1
+        });
+        let skipped = &mut self.skipped[i];
+        skipped.times += 1;
+        if skipped.places.last() != Some(&at) {
+            skipped.places.push(at);
+        }
+    }
+
+    /// One line per number left alone, starting with the first place so an editor can open it.
+    fn list_skipped(&self, report: &mut String) {
+        for s in &self.skipped {
+            let _ = write!(report, "{}  {}", s.places[0], s.why);
+            if s.times > 1 {
+                let _ = write!(report, " ({} times", s.times);
+                let others: Vec<&str> = s
+                    .places
+                    .iter()
+                    .skip(1)
+                    .take(3)
+                    .map(String::as_str)
+                    .collect();
+                if !others.is_empty() {
+                    let _ = write!(report, "; also {}", others.join(", "));
+                    let rest = s.places.len() - 1 - others.len();
+                    if rest > 0 {
+                        let _ = write!(report, " and {rest} more lines");
+                    }
+                }
+                report.push(')');
+            }
+            report.push('\n');
+        }
+    }
+
     fn key(&mut self, i: usize, format: Format) -> String {
         let entry = &self.entries[i];
         let name = format_name(format);
@@ -538,11 +590,11 @@ impl Binder {
                 [(i, _)] => {
                     plan.ambiguous += 1;
                     let o = &self.entries[*i].origin;
-                    let _ = writeln!(
-                        plan.report,
-                        "{at}  {} left alone: {} in {} is one run of several seeds",
+                    let why = format!(
+                        "{} left alone: {} in {} is one run of several seeds",
                         n.shown, o.path, o.source
                     );
+                    self.skip(why, at);
                 }
                 many => {
                     plan.ambiguous += 1;
@@ -560,12 +612,8 @@ impl Binder {
                     } else {
                         String::new()
                     };
-                    let _ = writeln!(
-                        plan.report,
-                        "{at}  {} is ambiguous: {}{more}",
-                        n.shown,
-                        list.join(", ")
-                    );
+                    let why = format!("{} is ambiguous: {}{more}", n.shown, list.join(", "));
+                    self.skip(why, at);
                 }
             }
         }
@@ -721,6 +769,7 @@ pub fn plan(paper: &Path, results: &[PathBuf]) -> Result<Plan, String> {
         keys,
         bound,
         added: String::new(),
+        skipped: Vec::new(),
     };
 
     let files = collect_files(&binder.config.root, &[paper.to_path_buf()])?.read;
@@ -735,6 +784,7 @@ pub fn plan(paper: &Path, results: &[PathBuf]) -> Result<Plan, String> {
     for (file, text) in &texts {
         new.push(binder.file(file, text, &mut plan));
     }
+    binder.list_skipped(&mut plan.report);
     // Marks without a definition of `\pl` would stop the paper from compiling.
     let styles = local_styles(&texts, &start, &binder.config.root);
     if plan.wrapped > 0 && !define(&texts, &styles, &mut new, &mut plan.report) {
